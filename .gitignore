@@ -1,0 +1,50 @@
+# Python virtual environments
+finance/
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Pip cache
+tmp/
+pip-cache/
+.cache/
+
+# Node
+node_modules/
+
+# Environment files
+.env
+
+# Build files
+dist/
+build/
+# Environment
+.env
+.env.local
+
+# Python virtual environments
+finance/
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Pip cache
+tmp/
+pip-cache/
+.cache/
+
+# Next.js
+.next/
+
+# Node modules
+node_modules/
+
+# Build files
+dist/
+build/

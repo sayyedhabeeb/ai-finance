@@ -1,0 +1,2 @@
+[console_scripts]
+ai-brain = main:main

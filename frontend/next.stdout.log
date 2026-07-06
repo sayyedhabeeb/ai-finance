@@ -1,0 +1,15 @@
+
+> ai-financial-brain-frontend@1.0.0 dev
+> next dev
+
+  ▲ Next.js 14.2.0
+  - Local:        http://localhost:3003
+  - Environments: .env.local
+
+ ✓ Starting...
+ ✓ Ready in 3.4s
+ ○ Compiling / ...
+ ✓ Compiled / in 2.9s (669 modules)
+ GET / 200 in 3192ms
+ ✓ Compiled in 407ms (339 modules)
+ HEAD / 200 in 59ms

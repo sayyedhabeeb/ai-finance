@@ -1,0 +1,20 @@
+groups:
+  - name: aifb-operational
+    rules:
+      - alert: AIFBBackendMetricsDown
+        expr: up{job="aifb-backend"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI Financial Brain backend metrics scrape is down"
+          description: "Prometheus has not been able to scrape /metrics from the backend for 2 minutes."
+
+      - alert: AIFBProviderFailures
+        expr: sum(increase(aifb_llm_provider_failures_total[10m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM provider failures observed"
+          description: "Provider failures have been recorded in the last 10 minutes."

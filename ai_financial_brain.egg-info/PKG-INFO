@@ -1,0 +1,72 @@
+Metadata-Version: 2.4
+Name: ai-financial-brain
+Version: 1.0.0
+Summary: AI Financial Brain — Autonomous Analyst + Personal CFO
+License: MIT
+Requires-Python: >=3.11
+Requires-Dist: fastapi>=0.115.0
+Requires-Dist: uvicorn[standard]>=0.30.0
+Requires-Dist: pydantic>=2.9.0
+Requires-Dist: pydantic-settings>=2.5.0
+Requires-Dist: python-dotenv>=1.0.1
+Requires-Dist: langgraph>=0.2.40
+Requires-Dist: langchain>=0.3.0
+Requires-Dist: langchain-core>=0.3.0
+Requires-Dist: langchain-community>=0.3.0
+Requires-Dist: langchain-groq>=0.2.0
+Requires-Dist: langchain-google-genai>=2.0.0
+Requires-Dist: weaviate-client>=4.9.0
+Requires-Dist: pgvector>=0.3.0
+Requires-Dist: psycopg2-binary>=2.9.10
+Requires-Dist: psycopg[binary,pool]>=3.2.0
+Requires-Dist: asyncpg>=0.29.0
+Requires-Dist: sentence-transformers>=3.1.0
+Requires-Dist: rank-bm25>=0.2.2
+Requires-Dist: cohere>=5.9.0
+Requires-Dist: torch>=2.4.0
+Requires-Dist: transformers>=4.44.0
+Requires-Dist: scikit-learn>=1.5.0
+Requires-Dist: numpy>=1.26.0
+Requires-Dist: pandas>=2.2.0
+Requires-Dist: Pillow>=10.0.0
+Requires-Dist: pdfplumber>=0.10.0
+Requires-Dist: pdf2image>=1.16.0
+Requires-Dist: pytesseract>=0.3.10
+Requires-Dist: openpyxl>=3.1.0
+Requires-Dist: arch>=7.1.0
+Requires-Dist: PyPortfolioOpt>=1.5.0
+Requires-Dist: shap>=0.46.0
+Requires-Dist: xgboost>=2.1.0
+Requires-Dist: lightgbm>=4.5.0
+Requires-Dist: statsmodels>=0.14.0
+Requires-Dist: mlflow>=2.16.0
+Requires-Dist: prefect>=3.0.0
+Requires-Dist: evidently>=0.4.30
+Requires-Dist: prometheus-client>=0.20.0
+Requires-Dist: prometheus-fastapi-instrumentator>=7.0.0
+Requires-Dist: redis>=5.1.0
+Requires-Dist: mem0ai>=0.1.0
+Requires-Dist: yfinance>=0.2.40
+Requires-Dist: nsepy>=0.6.1
+Requires-Dist: newsapi-python>=0.2.7
+Requires-Dist: alpha-vantage>=3.0.0
+Requires-Dist: httpx>=0.27.0
+Requires-Dist: aiohttp>=3.10.0
+Requires-Dist: beautifulsoup4>=4.12.0
+Requires-Dist: celery>=5.4.0
+Requires-Dist: python-jose[cryptography]>=3.3.0
+Requires-Dist: passlib[bcrypt]>=1.7.4
+Requires-Dist: python-multipart>=0.0.9
+Requires-Dist: websockets>=12.0
+Requires-Dist: structlog>=24.4.0
+Requires-Dist: tenacity>=9.0.0
+Requires-Dist: typer>=0.12.0
+Requires-Dist: rich>=13.9.0
+Provides-Extra: dev
+Requires-Dist: pytest>=8.3.0; extra == "dev"
+Requires-Dist: pytest-asyncio>=0.24.0; extra == "dev"
+Requires-Dist: pytest-cov>=5.0.0; extra == "dev"
+Requires-Dist: httpx>=0.27.0; extra == "dev"
+Requires-Dist: ruff>=0.6.0; extra == "dev"
+Requires-Dist: mypy>=1.11.0; extra == "dev"
+Requires-Dist: pre-commit>=3.8.0; extra == "dev"

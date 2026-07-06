@@ -1,0 +1,6 @@
+{"timestamp": "2026-07-02T07:59:06.291Z", "level": "info", "logger": "backend.api.app", "message": "AI Financial Brain API starting up ..."}
+{"timestamp": "2026-07-02T07:59:06.291Z", "level": "info", "logger": "backend.database.connection", "message": "Creating PostgreSQL connection pool: min=5 max=20"}
+{"timestamp": "2026-07-02T07:59:59.772Z", "level": "info", "logger": "backend.api.app", "message": "AI Financial Brain API starting up ..."}
+{"timestamp": "2026-07-02T07:59:59.775Z", "level": "info", "logger": "backend.database.connection", "message": "Creating PostgreSQL connection pool: min=5 max=20"}
+{"timestamp": "2026-07-02T08:01:27.024Z", "level": "info", "logger": "backend.api.app", "message": "AI Financial Brain API starting up ..."}
+{"timestamp": "2026-07-02T08:01:27.025Z", "level": "info", "logger": "backend.database.connection", "message": "Creating PostgreSQL connection pool: min=5 max=20"}
