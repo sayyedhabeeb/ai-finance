@@ -27,11 +27,18 @@ from backend.api.routes.health import router as health_router
 from backend.api.routes.expenses import router as expense_router
 from backend.api.routes.documents import router as documents_router
 from backend.api.routes.goals import router as goals_router
+from backend.api.routes.session import router as session_router
 from backend.api.websockets.stream import router as ws_router
 from backend.config.settings import get_settings
 from backend.observability.metrics import CHAT_ORCHESTRATION_FAILURES_TOTAL, UPLOADS_TOTAL
 
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Security constants
+# ---------------------------------------------------------------------------
+
+_JWT_PLACEHOLDER_SECRET = "CHANGE_ME_IN_PRODUCTION_USE_ENV_VAR"
 
 # ---------------------------------------------------------------------------
 # Prometheus Metrics
@@ -156,6 +163,22 @@ async def lifespan(app: FastAPI):
     )
     
     logger.info("AI Financial Brain API starting up ...")
+
+    # --- Fail fast if the JWT secret is still the placeholder default ---
+    if settings.jwt_secret_key == _JWT_PLACEHOLDER_SECRET:
+        if settings.app_env == "production":
+            raise RuntimeError(
+                "JWT_SECRET_KEY is still the placeholder default "
+                f"('{_JWT_PLACEHOLDER_SECRET}'). Set a real random value "
+                "(e.g. `openssl rand -hex 32`) in your environment before "
+                "starting in production — refusing to start with a forgeable secret."
+            )
+        logger.warning(
+            "JWT_SECRET_KEY is using the placeholder default — fine for local "
+            "development, but this MUST be set to a real random value before "
+            "deploying anywhere beyond your own machine."
+        )
+
     if settings.polygon_api_key:
         logger.info("Polygon market data provider configured")
     else:
@@ -280,11 +303,12 @@ app = FastAPI(
 
 app.add_middleware(RequestIDMiddleware)
 app.add_middleware(PrometheusMiddleware)
+_settings = get_settings()
+_allowed_hosts = [h.strip() for h in _settings.allowed_hosts.split(",")]
 app.add_middleware(
     TrustedHostMiddleware,
-    allowed_hosts=["*"],  # tighten in production
+    allowed_hosts=_allowed_hosts,
 )
-_settings = get_settings()
 _cors_origins = [o.strip() for o in _settings.cors_origins.split(",")]
 
 app.add_middleware(
@@ -309,6 +333,7 @@ app.include_router(documents_router)
 app.include_router(goals_router)
 app.include_router(risk_router)
 app.include_router(memory_router)
+app.include_router(session_router)
 app.include_router(ws_router)
 
 

@@ -1,4 +1,13 @@
-"""Financial goals API routes backed by PostgreSQL."""
+"""
+Financial goals API routes backed by PostgreSQL.
+
+All endpoints now require a valid session token (see
+backend/api/middleware/auth.py::get_current_user). The user_id used for
+every database read/write is taken from that verified token, never from
+a client-supplied query/body value. The POST /goals/ body still carries
+a user_id field for backward compatibility, but it's checked against the
+authenticated user and rejected with 403 if it doesn't match.
+"""
 
 import uuid
 from datetime import date
@@ -7,6 +16,8 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
+
+from backend.api.middleware.auth import get_current_user
 
 router = APIRouter(prefix="/api/v1/goals", tags=["goals"])
 
@@ -43,6 +54,17 @@ async def _get_db(request: Request):
     return db
 
 
+def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+    """Ensure the authenticated user only ever acts on their own data."""
+    authenticated_user_id = current_user["user_id"]
+    if requested_user_id != authenticated_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only access your own resources.",
+        )
+    return authenticated_user_id
+
+
 async def _ensure_user_exists(db, user_id: str) -> None:
     await db.execute(
         """
@@ -70,7 +92,7 @@ def _serialize_goal(row) -> Dict[str, Any]:
 
 @router.get("/", response_model=List[Dict[str, Any]])
 async def list_goals(
-    user_id: str = Query(..., min_length=1),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     db=Depends(_get_db),
 ):
     rows = await db.fetch_all(
@@ -82,13 +104,18 @@ async def list_goals(
         WHERE user_id = $1
         ORDER BY priority DESC, target_date NULLS LAST, created_at DESC
         """,
-        user_id,
+        current_user["user_id"],
     )
     return [_serialize_goal(row) for row in rows]
 
 
 @router.post("/", response_model=Dict[str, Any], status_code=status.HTTP_201_CREATED)
-async def create_goal(goal: GoalIn, db=Depends(_get_db)):
+async def create_goal(
+    goal: GoalIn,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    db=Depends(_get_db),
+):
+    _verify_ownership(current_user, goal.user_id)
     await _ensure_user_exists(db, goal.user_id)
     goal_id = uuid.uuid4()
     await db.execute(
@@ -128,13 +155,14 @@ async def create_goal(goal: GoalIn, db=Depends(_get_db)):
 async def update_goal(
     goal_id: uuid.UUID,
     patch: GoalPatch,
-    user_id: str = Query(..., min_length=1),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     db=Depends(_get_db),
 ):
+    uid = current_user["user_id"]
     existing = await db.fetch_one(
         "SELECT id FROM financial_goals WHERE id = $1 AND user_id = $2",
         goal_id,
-        user_id,
+        uid,
     )
     if not existing:
         raise HTTPException(status_code=404, detail="Goal not found")
@@ -159,7 +187,7 @@ async def update_goal(
                 assignments.append(f"{column} = ${len(values) + 1}")
                 values.append(updates[column])
 
-        values.extend([goal_id, user_id])
+        values.extend([goal_id, uid])
         await db.execute(
             f"""
             UPDATE financial_goals
@@ -177,7 +205,7 @@ async def update_goal(
         FROM financial_goals WHERE id = $1 AND user_id = $2
         """,
         goal_id,
-        user_id,
+        uid,
     )
     return _serialize_goal(row)
 
@@ -185,13 +213,14 @@ async def update_goal(
 @router.delete("/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_goal(
     goal_id: uuid.UUID,
-    user_id: str = Query(..., min_length=1),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     db=Depends(_get_db),
 ):
+    uid = current_user["user_id"]
     result = await db.execute(
         "DELETE FROM financial_goals WHERE id = $1 AND user_id = $2",
         goal_id,
-        user_id,
+        uid,
     )
     if result == "DELETE 0":
         raise HTTPException(status_code=404, detail="Goal not found")

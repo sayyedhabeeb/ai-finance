@@ -3,6 +3,13 @@ API Routes - Query endpoints.
 
 Handles user queries to the AI Financial Brain, including standard requests,
 streaming-compatible endpoints, and async query status polling.
+
+All endpoints now require a valid session token (see
+backend/api/middleware/auth.py::get_current_user). The user_id used for
+orchestration and query storage comes from the verified token. Request
+bodies still carry a user_id field for backward compatibility, but it's
+checked against the authenticated user and rejected with 403 if it
+doesn't match.
 """
 
 import logging
@@ -22,6 +29,7 @@ from backend.config.settings import get_settings
 from backend.observability.metrics import CHAT_ORCHESTRATION_FAILURES_TOTAL
 from backend.services.llm_service import generate_response
 from backend.services.orchestrator import Orchestrator
+from backend.api.middleware.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +44,17 @@ def _get_orchestrator() -> Orchestrator:
     if _orchestrator is None:
         _orchestrator = Orchestrator.from_settings()
     return _orchestrator
+
+
+def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+    """Ensure the authenticated user only ever queries as themselves."""
+    authenticated_user_id = current_user["user_id"]
+    if requested_user_id != authenticated_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only access your own resources.",
+        )
+    return authenticated_user_id
 
 
 # ---------------------------------------------------------------------------
@@ -170,27 +189,63 @@ class QueryStatus(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# In-memory query store (replace with Redis / DB in production)
+# Query store — Redis-backed, with in-memory fallback if Redis is unavailable.
+#
+# NOTE: the in-memory fallback below is NOT safe across multiple Uvicorn
+# workers (each worker has its own process memory), so it should only ever
+# be hit in local dev when Redis isn't running. In any real deployment,
+# app.state.redis should always be set, so this path won't be taken.
 # ---------------------------------------------------------------------------
 
-_query_store: Dict[str, Dict[str, Any]] = {}
+import json as _json  # local alias, avoids clashing with the `import json` inside _dispatch_to_agent
+
+_query_store_fallback: Dict[str, Dict[str, Any]] = {}
+_QUERY_STORE_TTL_SECONDS = 3600
 
 
-def _store_query(query_id: str, payload: Dict[str, Any]) -> None:
-    _query_store[query_id] = {
+async def _store_query(request: Request, query_id: str, payload: Dict[str, Any]) -> None:
+    entry = {
         "status": "processing",
         "created_at": datetime.now(timezone.utc).isoformat(),
         **payload,
     }
+    redis_client = getattr(request.app.state, "redis", None)
+    if redis_client is not None:
+        await redis_client.setex(f"query_status:{query_id}", _QUERY_STORE_TTL_SECONDS, _json.dumps(entry))
+    else:
+        logger.warning(
+            "Redis unavailable; falling back to in-memory query store (not multi-worker safe) query_id=%s",
+            query_id,
+        )
+        _query_store_fallback[query_id] = entry
 
 
-def _complete_query(query_id: str, result: Dict[str, Any]) -> None:
-    entry = _query_store.get(query_id)
-    if entry is None:
-        return
-    entry["status"] = result.get("status", "completed")
-    entry["completed_at"] = datetime.now(timezone.utc).isoformat()
-    entry.update(result)
+async def _complete_query(request, query_id: str, result: Dict[str, Any]) -> None:
+    redis_client = getattr(request.app.state, "redis", None)
+    if redis_client is not None:
+        raw = await redis_client.get(f"query_status:{query_id}")
+        if raw is None:
+            return
+        entry = _json.loads(raw)
+        entry["status"] = result.get("status", "completed")
+        entry["completed_at"] = datetime.now(timezone.utc).isoformat()
+        entry.update(result)
+        await redis_client.setex(f"query_status:{query_id}", _QUERY_STORE_TTL_SECONDS, _json.dumps(entry))
+    else:
+        entry = _query_store_fallback.get(query_id)
+        if entry is None:
+            return
+        entry["status"] = result.get("status", "completed")
+        entry["completed_at"] = datetime.now(timezone.utc).isoformat()
+        entry.update(result)
+
+
+async def _get_query_entry(request: Request, query_id: str) -> Optional[Dict[str, Any]]:
+    redis_client = getattr(request.app.state, "redis", None)
+    if redis_client is not None:
+        raw = await redis_client.get(f"query_status:{query_id}")
+        return _json.loads(raw) if raw is not None else None
+    return _query_store_fallback.get(query_id)
 
 
 # ---------------------------------------------------------------------------
@@ -364,12 +419,12 @@ async def _dispatch_to_agent(query_text: str, query_id: str, redis_client, reque
 async def post_query(
     body: QueryRequest,
     request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    user_id = body.user_id
+    user_id = _verify_ownership(current_user, body.user_id)
     user_query = body.query
     logger.info("orchestration_layer.routing_query user_id=%s query=%s", user_id, user_query[:120])
 
-    # Process through the full LangGraph orchestration layer
     try:
         result = await _get_orchestrator().process_query(
             user_query,
@@ -384,7 +439,6 @@ async def post_query(
         logger.exception("orchestration_layer.query_failed user_id=%s", user_id)
         raise
 
-    # Map into the requested structured output format
     return {
         "answer": result.get("response"),
         "agents_used": list(result.get("agent_results", {}).keys()),
@@ -404,17 +458,18 @@ async def post_query(
 async def post_chat(
     body: LegacyChatRequest,
     request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Alias for /query to support legacy/current frontend code."""
+    uid = _verify_ownership(current_user, body.user_id)
     query_text = body.message or body.query
     if not query_text:
         raise HTTPException(status_code=400, detail="Message or query is required")
-    
-    # Extract query and pass to same orchestration logic
+
     try:
         result = await _get_orchestrator().process_query(
             query_text,
-            user_id=body.user_id,
+            user_id=uid,
             session_id=body.conversation_id or "",
         )
     except Exception as exc:
@@ -422,7 +477,7 @@ async def post_chat(
             stage="post_chat",
             error_type=type(exc).__name__,
         ).inc()
-        logger.exception("orchestration_layer.chat_failed user_id=%s", body.user_id)
+        logger.exception("orchestration_layer.chat_failed user_id=%s", uid)
         raise
     
     return {
@@ -445,20 +500,20 @@ async def post_chat(
 async def post_chat_stream(
     body: LegacyChatRequest,
     request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> StreamChunk:
     """Alias for /query/stream."""
-    # Convert simple chat body to UserQuery-like schema
+    uid = _verify_ownership(current_user, body.user_id)
     query_text = body.message or body.query
     if not query_text:
         raise HTTPException(status_code=400, detail="Message or query is required")
-    user_id = body.user_id
-    
+
     internal_body = UserQuery(
-        user_id=user_id,
+        user_id=uid,
         query=query_text,
         session_id=body.conversation_id,
     )
-    return await post_query_stream(internal_body, request)
+    return await post_query_stream(internal_body, request, current_user)
 
 
 @router.post(
@@ -474,11 +529,13 @@ async def post_chat_stream(
 async def post_query_stream(
     body: UserQuery,
     request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> StreamChunk:
+    uid = _verify_ownership(current_user, body.user_id)
     query_id = f"q_{uuid.uuid4()}"
     session_id = body.session_id or f"sess_{uuid.uuid4()}"
 
-    _store_query(query_id, {"user_id": body.user_id, "query": body.query, "session_id": session_id})
+    await _store_query(request, query_id, {"user_id": uid, "query": body.query, "session_id": session_id})
 
     redis_client = getattr(request.app.state, "redis", None)
     if redis_client is not None:
@@ -506,10 +563,15 @@ async def post_query_stream(
     response_model=QueryStatus,
     summary="Poll query status",
 )
-async def get_query_status(query_id: str) -> QueryStatus:
-    entry = _query_store.get(query_id)
+async def get_query_status(
+    query_id: str,
+    request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> QueryStatus:
+    entry = await _get_query_entry(request, query_id)
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Query not found")
+    _verify_ownership(current_user, entry.get("user_id", ""))
     return QueryStatus(
         query_id=query_id,
         status=entry["status"],

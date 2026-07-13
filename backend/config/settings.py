@@ -80,6 +80,13 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("CORS_ORIGINS", "cors_origins"),
     )
 
+    allowed_hosts: str = Field(
+        default="localhost,127.0.0.1",
+        validation_alias=AliasChoices("ALLOWED_HOSTS", "allowed_hosts"),
+        description="Comma-separated hostnames this API will accept requests for. "
+        "Use '*' only in local development — never in production.",
+    )
+
     database_url: str = Field(
         default=_DEFAULT_DATABASE_URL,
         validation_alias=AliasChoices("DATABASE_URL", "database_url"),

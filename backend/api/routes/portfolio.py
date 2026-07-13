@@ -2,6 +2,15 @@
 API Routes - Portfolio endpoints.
 
 CRUD + optimisation + rebalancing for user portfolios.
+
+All endpoints now require a valid session token (see
+backend/api/middleware/auth.py::get_current_user). The user_id used for
+every database read/write is taken from that verified token, never from
+a client-supplied query/path/body value. Where a user_id still appears
+in the URL or request body for backward compatibility, it is checked
+against the authenticated user and rejected with 403 if it doesn't match
+— this stops user A from reading or writing user B's portfolio simply
+by changing an id in the request.
 """
 
 import logging
@@ -15,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from backend.services.portfolio_service import PortfolioService
 from backend.models.portfolio import HoldingCreate, TransactionCreate, PortfolioSummary as NewPortfolioSummary, PortfolioAllocation as NewPortfolioAllocation, PortfolioRisk as NewPortfolioRisk
+from backend.api.middleware.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 
@@ -112,14 +122,24 @@ async def _get_portfolio_service(request: Request):
     return PortfolioService(db)
 
 
-async def _resolve_user_id(user_id: Optional[str] = None) -> str:
-    if not user_id or user_id == "default" or user_id == "me":
-        raise HTTPException(status_code=400, detail="user_id is required")
-    return user_id
+def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+    """
+    Ensure the authenticated user is only ever acting on their own data.
+
+    Used for legacy routes that still carry a user_id in the URL path or
+    request body. Raises 403 if it doesn't match the verified token's
+    user_id; otherwise returns the (now-confirmed-safe) user_id.
+    """
+    authenticated_user_id = current_user["user_id"]
+    if requested_user_id != authenticated_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only access your own resources.",
+        )
+    return authenticated_user_id
 
 
 async def _fetch_portfolio(db, user_id: str) -> Optional[Dict[str, Any]]:
-    user_id = await _resolve_user_id(user_id)
     row = await db.fetch_one(
         """
         SELECT id, name, currency, total_value, created_at, updated_at
@@ -174,8 +194,10 @@ class PortfolioAllocation(BaseModel):
 @router.post("/holding", summary="Add or update a holding")
 async def add_holding(
     holding: HoldingCreate,
-    service: PortfolioService = Depends(_get_portfolio_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: PortfolioService = Depends(_get_portfolio_service),
 ):
+    _verify_ownership(current_user, holding.user_id)
     return await service.add_holding(holding)
 
 
@@ -183,10 +205,10 @@ async def add_holding(
 async def update_holding(
     symbol: str,
     body: HoldingUpdate,
-    user_id: str = Query(..., min_length=1),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
-    uid = await _resolve_user_id(user_id)
+    uid = current_user["user_id"]
     result = await service.update_holding(uid, symbol, body.model_dump(exclude_unset=True))
     if result.get("status") == "not_found":
         raise HTTPException(status_code=404, detail="Holding not found")
@@ -196,10 +218,10 @@ async def update_holding(
 @router.delete("/holding/{symbol}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a holding")
 async def delete_holding(
     symbol: str,
-    user_id: str = Query(..., min_length=1),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
-    uid = await _resolve_user_id(user_id)
+    uid = current_user["user_id"]
     deleted = await service.delete_holding(uid, symbol)
     if not deleted:
         raise HTTPException(status_code=404, detail="Holding not found")
@@ -208,10 +230,10 @@ async def delete_holding(
 
 @router.get("/holdings", summary="Get all holdings for a user")
 async def get_all_holdings(
-    user_id: str = Query(..., min_length=1),
-    service: PortfolioService = Depends(_get_portfolio_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: PortfolioService = Depends(_get_portfolio_service),
 ):
-    uid = await _resolve_user_id(user_id)
+    uid = current_user["user_id"]
     holdings = await service.get_holdings(uid)
     if not holdings:
         return [] # Return empty list, frontend should handle "No portfolio holdings added yet."
@@ -221,35 +243,37 @@ async def get_all_holdings(
 @router.post("/transaction", summary="Record a transaction")
 async def add_transaction(
     tx: TransactionCreate,
-    service: PortfolioService = Depends(_get_portfolio_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: PortfolioService = Depends(_get_portfolio_service),
 ):
+    _verify_ownership(current_user, tx.user_id)
     return {"transaction_id": await service.add_transaction(tx)}
 
 
 @router.get("/summary", response_model=NewPortfolioSummary, summary="Get portfolio summary")
 async def get_summary(
-    user_id: str = Query(..., min_length=1),
-    service: PortfolioService = Depends(_get_portfolio_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: PortfolioService = Depends(_get_portfolio_service),
 ):
-    uid = await _resolve_user_id(user_id)
+    uid = current_user["user_id"]
     return await service.get_summary(uid)
 
 
 @router.get("/allocation", response_model=NewPortfolioAllocation, summary="Get portfolio allocation")
 async def get_allocation(
-    user_id: str = Query(..., min_length=1),
-    service: PortfolioService = Depends(_get_portfolio_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: PortfolioService = Depends(_get_portfolio_service),
 ):
-    uid = await _resolve_user_id(user_id)
+    uid = current_user["user_id"]
     return await service.get_allocation(uid)
 
 
 @router.get("/risk", response_model=NewPortfolioRisk, summary="Get portfolio risk analytics")
 async def get_risk(
-    user_id: str = Query(..., min_length=1),
-    service: PortfolioService = Depends(_get_portfolio_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: PortfolioService = Depends(_get_portfolio_service),
 ):
-    uid = await _resolve_user_id(user_id)
+    uid = current_user["user_id"]
     risk_analysis = await service.get_risk_analysis(uid)
     overall_risk = risk_analysis.get("overall_risk_score", 0.0) or 0.0
     risk_metrics = risk_analysis.get("risk_metrics", {}) or {}
@@ -266,31 +290,31 @@ async def get_risk(
 
 @router.get("/analytics", summary="Get comprehensive portfolio analytics")
 async def get_analytics(
-    user_id: str = Query(..., min_length=1),
-    service: PortfolioService = Depends(_get_portfolio_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: PortfolioService = Depends(_get_portfolio_service),
 ):
-    uid = await _resolve_user_id(user_id)
+    uid = current_user["user_id"]
     return await service.get_analytics(uid)
 
 
 @router.get("/snapshots", summary="Get historical portfolio snapshots")
 async def get_snapshots(
-    user_id: str = Query(..., min_length=1),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     limit: int = 90,
-    service: PortfolioService = Depends(_get_portfolio_service)
+    service: PortfolioService = Depends(_get_portfolio_service),
 ):
-    uid = await _resolve_user_id(user_id)
+    uid = current_user["user_id"]
     return await service.get_historical_snapshots(uid, limit)
 
 
 @router.post("/snapshot", summary="Create a portfolio snapshot")
 async def create_snapshot(
-    user_id: str = "me",
-    service: PortfolioService = Depends(_get_portfolio_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: PortfolioService = Depends(_get_portfolio_service),
 ):
-    uid = await _resolve_user_id(user_id)
+    uid = current_user["user_id"]
     snapshot_id = await service.create_snapshot(uid)
-    return {"snapshot_id": snapshot_id, "timestamp": datetime.now().isoformat()}
+    return {"snapshot_id": snapshot_id, "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
 # Legacy / specific user endpoints (kept for compatibility but updated to use service)
@@ -300,10 +324,15 @@ async def create_snapshot(
     response_model=PortfolioSummary,
     summary="Get user portfolio summary (legacy)",
 )
-async def get_portfolio_legacy(user_id: str, request: Request, service: PortfolioService = Depends(_get_portfolio_service)) -> PortfolioSummary:
-    uid = await _resolve_user_id(user_id)
+async def get_portfolio_legacy(
+    user_id: str,
+    request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: PortfolioService = Depends(_get_portfolio_service),
+) -> PortfolioSummary:
+    uid = _verify_ownership(current_user, user_id)
     summary = await service.get_summary(uid)
-    
+
     # Map NewPortfolioSummary to legacy PortfolioSummary
     return PortfolioSummary(
         portfolio_id="legacy",
@@ -313,7 +342,7 @@ async def get_portfolio_legacy(user_id: str, request: Request, service: Portfoli
         day_change=float(summary.daily_change),
         day_change_pct=float(summary.daily_change_pct),
         holdings_count=summary.holdings_count,
-        last_updated=datetime.now().isoformat(),
+        last_updated=datetime.now(timezone.utc).isoformat(),
     )
 
 
@@ -322,13 +351,17 @@ async def get_portfolio_legacy(user_id: str, request: Request, service: Portfoli
     response_model=List[HoldingDetail],
     summary="Get detailed holdings for a user portfolio (legacy)",
 )
-async def get_holdings_legacy(user_id: str, service: PortfolioService = Depends(_get_portfolio_service)) -> List[HoldingDetail]:
-    uid = await _resolve_user_id(user_id)
+async def get_holdings_legacy(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: PortfolioService = Depends(_get_portfolio_service),
+) -> List[HoldingDetail]:
+    uid = _verify_ownership(current_user, user_id)
     holdings = await service.get_holdings(uid)
-    
+
     details: List[HoldingDetail] = []
     total_value = sum(Decimal(h["market_value"]) for h in holdings if h.get("market_value") is not None)
-    
+
     for h in holdings:
         qty = float(h["quantity"])
         buy_price = float(h["buy_price"])
@@ -368,11 +401,13 @@ async def optimize_portfolio(
     user_id: str,
     body: OptimizationRequest,
     request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> OptimizationResult:
+    uid = _verify_ownership(current_user, user_id)
     db = getattr(request.app.state, "db", None)
     if db is None:
         raise HTTPException(status_code=503, detail="Database unavailable")
-    portfolio = await _fetch_portfolio(db, user_id)
+    portfolio = await _fetch_portfolio(db, uid)
     if portfolio is None:
         raise HTTPException(status_code=404, detail="No portfolio found for user")
 
@@ -500,11 +535,13 @@ async def rebalance_portfolio(
     user_id: str,
     body: RebalanceRequest,
     request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> RebalanceRecommendation:
+    uid = _verify_ownership(current_user, user_id)
     db = getattr(request.app.state, "db", None)
     if db is None:
         raise HTTPException(status_code=503, detail="Database unavailable")
-    portfolio = await _fetch_portfolio(db, user_id)
+    portfolio = await _fetch_portfolio(db, uid)
     if portfolio is None:
         raise HTTPException(status_code=404, detail="No portfolio found for user")
 
@@ -562,9 +599,10 @@ class WeeklyReportRequest(BaseModel):
 async def upload_weekly_report(
     request: Request,
     body: WeeklyReportRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
-    uid = await _resolve_user_id(body.user_id)
+    uid = _verify_ownership(current_user, body.user_id)
     weaviate_client = getattr(request.app.state, "weaviate", None)
     try:
         result = await service.parse_and_apply_weekly_report(uid, body.report_text, weaviate_client)

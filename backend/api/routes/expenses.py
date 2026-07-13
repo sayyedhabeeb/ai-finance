@@ -1,10 +1,23 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form, Query
+"""
+API Routes - Expense endpoints.
+
+All endpoints now require a valid session token (see
+backend/api/middleware/auth.py::get_current_user). The user_id used for
+every database read/write is taken from that verified token, never from
+a client-supplied query/form/body value. Upload routes (multipart forms)
+still carry a user_id field for backward compatibility, but it's checked
+against the authenticated user and rejected with 403 if it doesn't match.
+"""
+
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form, Query, status
 from typing import List, Dict, Any, Optional
 import logging
 from backend.observability.metrics import OCR_UPLOADS_TOTAL, UPLOADS_TOTAL
 from backend.services.expense_service import ExpenseService
 from backend.models.expense import Expense, ExpenseCreate
 from backend.services.financial_document_manager import FinancialDocumentManager
+from backend.api.middleware.auth import get_current_user
+from backend.api.upload_validation import validate_upload, ALLOWED_DOCUMENT_CONTENT_TYPES, ALLOWED_SPREADSHEET_CONTENT_TYPES
 
 router = APIRouter(prefix="/api/v1/expenses", tags=["expenses"])
 logger = logging.getLogger(__name__)
@@ -15,32 +28,46 @@ async def _get_expense_service(request: Request):
         raise HTTPException(status_code=503, detail="Database unavailable")
     return ExpenseService(db)
 
+
+def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+    """Ensure the authenticated user only ever acts on their own data."""
+    authenticated_user_id = current_user["user_id"]
+    if requested_user_id != authenticated_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only access your own resources.",
+        )
+    return authenticated_user_id
+
+
 @router.get("/", response_model=List[Dict[str, Any]])
 async def get_expenses(
-    user_id: str = Query(..., min_length=1),
-    service: ExpenseService = Depends(_get_expense_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: ExpenseService = Depends(_get_expense_service),
 ):
-    return await service.get_expenses(user_id)
+    return await service.get_expenses(current_user["user_id"])
 
 @router.get("/summary", summary="Get expense summary and insights")
 async def get_expense_summary(
-    user_id: str = Query(..., min_length=1),
-    service: ExpenseService = Depends(_get_expense_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: ExpenseService = Depends(_get_expense_service),
 ):
-    return await service.get_expense_summary(user_id)
+    return await service.get_expense_summary(current_user["user_id"])
 
 @router.get("/uploaded-bills", summary="List uploaded bill files")
 async def get_uploaded_bills(
-    user_id: str = Query(..., min_length=1),
-    service: ExpenseService = Depends(_get_expense_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: ExpenseService = Depends(_get_expense_service),
 ):
-    return await service.get_uploaded_bills(user_id)
+    return await service.get_uploaded_bills(current_user["user_id"])
 
 @router.post("/", summary="Add a new expense manually")
 async def add_expense(
     expense: ExpenseCreate,
-    service: ExpenseService = Depends(_get_expense_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: ExpenseService = Depends(_get_expense_service),
 ):
+    _verify_ownership(current_user, expense.user_id)
     return {"id": await service.add_expense(expense)}
 
 @router.post("/upload", summary="Upload a bill/invoice for OCR")
@@ -48,22 +75,25 @@ async def upload_bill(
     request: Request,
     file: UploadFile = File(...),
     user_id: str = Form(...),
-    service: ExpenseService = Depends(_get_expense_service)
+    current_user: Dict[str, Any] = Depends(get_current_user),
+    service: ExpenseService = Depends(_get_expense_service),
 ):
+    uid = _verify_ownership(current_user, user_id)
     content = await file.read()
+    validate_upload(file, content, ALLOWED_DOCUMENT_CONTENT_TYPES)
     weaviate_client = getattr(request.app.state, "weaviate", None)
     result = await service.process_bill_upload(
-        user_id,
+        uid,
         content,
         file.filename,
         weaviate_client=weaviate_client,
     )
-    status = result.get("status", "error")
-    UPLOADS_TOTAL.labels(route="expenses.upload", status=status).inc()
+    upload_status = result.get("status", "error")
+    UPLOADS_TOTAL.labels(route="expenses.upload", status=upload_status).inc()
     OCR_UPLOADS_TOTAL.labels(
         source="expenses",
         document_type="bill",
-        status=status,
+        status=upload_status,
     ).inc()
     return result
 
@@ -73,14 +103,17 @@ async def upload_bill_memory(
     request: Request,
     file: UploadFile = File(...),
     user_id: str = Form(...),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     service: ExpenseService = Depends(_get_expense_service),
 ):
     """Compatibility alias for the persistent OCR bill upload."""
+    uid = _verify_ownership(current_user, user_id)
     try:
         file_bytes = await file.read()
+        validate_upload(file, file_bytes, ALLOWED_DOCUMENT_CONTENT_TYPES)
         filename = file.filename or ""
         result = await service.process_bill_upload(
-            user_id,
+            uid,
             file_bytes,
             filename,
             weaviate_client=getattr(request.app.state, "weaviate", None),
@@ -103,10 +136,16 @@ async def upload_bill_memory(
             "file_id": result.get("file_id"),
             "message": result.get("message", "Bill saved successfully"),
         }
+    except HTTPException:
+        raise
+    except HTTPException:
+        # Let validation errors (413/415) propagate with their real status
+        # code instead of being swallowed into a disguised 200 response.
+        raise
     except Exception as exc:
         UPLOADS_TOTAL.labels(route="expenses.upload_bill", status="failure").inc()
         OCR_UPLOADS_TOTAL.labels(source="expenses_legacy", document_type="bill", status="failure").inc()
-        logger.exception("expenses.upload_bill_failed user_id=%s", user_id)
+        logger.exception("expenses.upload_bill_failed user_id=%s", uid)
         return {"success": False, "error": str(exc), "message": "Bill upload failed"}
 
 
@@ -115,10 +154,13 @@ async def upload_csv(
     request: Request,
     file: UploadFile = File(...),
     user_id: str = Form(...),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Upload a bank statement CSV or Excel file and import all transactions."""
+    uid = _verify_ownership(current_user, user_id)
     try:
         file_bytes = await file.read()
+        validate_upload(file, file_bytes, ALLOWED_SPREADSHEET_CONTENT_TYPES)
         filename = file.filename or "statement.csv"
 
         db = getattr(request.app.state, "db", None)
@@ -127,7 +169,7 @@ async def upload_csv(
         result = await FinancialDocumentManager(
             db,
             getattr(request.app.state, "weaviate", None),
-        ).upload_financial_document(user_id, filename, file_bytes)
+        ).upload_financial_document(uid, filename, file_bytes)
         if result.get("status") not in {"success", "duplicate"}:
             UPLOADS_TOTAL.labels(route="expenses.upload_csv", status="failure").inc()
             return {
@@ -144,27 +186,34 @@ async def upload_csv(
             "file_id": result.get("file_id"),
             "message": result.get("message", f"Successfully imported transactions from {filename}"),
         }
+    except HTTPException:
+        # Let validation errors (413/415) propagate with their real status
+        # code instead of being swallowed into a disguised 200 response.
+        raise
+    except HTTPException:
+        raise
     except Exception as exc:
         UPLOADS_TOTAL.labels(route="expenses.upload_csv", status="failure").inc()
-        logger.exception("expenses.upload_csv_failed user_id=%s", user_id)
+        logger.exception("expenses.upload_csv_failed user_id=%s", uid)
         return {"success": False, "error": str(exc), "message": "CSV import failed"}
 
 
 @router.get("/history")
 async def get_expense_history(
     request: Request,
-    user_id: str = Query(..., min_length=1),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     query: Optional[str] = None,
     category: Optional[str] = None,
     days_back: int = 90,
 ):
     """Search past expenses with optional keyword and category filtering."""
+    uid = current_user["user_id"]
     try:
         db = getattr(request.app.state, "db", None)
         if not db:
             return {"success": False, "expenses": [], "total": 0, "error": "Database not connected"}
 
-        params = [user_id, days_back]
+        params = [uid, days_back]
         where = ["user_id = $1", "created_at >= NOW() - ($2::int * INTERVAL '1 day')"]
         if query:
             params.append(f"%{query}%")
@@ -194,23 +243,24 @@ async def get_expense_history(
             "days_back": days_back,
         }
     except Exception as exc:
-        logger.exception("expenses.history_failed user_id=%s", user_id)
+        logger.exception("expenses.history_failed user_id=%s", uid)
         return {"success": False, "expenses": [], "total": 0, "error": str(exc)}
 
 
 @router.get("/spending-summary")
 async def get_spending_summary(
     request: Request,
-    user_id: str = Query(..., min_length=1),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     days_back: int = 30,
 ):
     """Get spending summary by category for the given number of days."""
+    uid = current_user["user_id"]
     try:
         db = getattr(request.app.state, "db", None)
         if not db:
             return {"success": False, "error": "Database not connected"}
-        summary = await ExpenseService(db).get_expense_summary(user_id)
+        summary = await ExpenseService(db).get_expense_summary(uid)
         return {"success": True, **summary}
     except Exception as exc:
-        logger.exception("expenses.spending_summary_failed user_id=%s", user_id)
+        logger.exception("expenses.spending_summary_failed user_id=%s", uid)
         return {"success": False, "error": str(exc)}

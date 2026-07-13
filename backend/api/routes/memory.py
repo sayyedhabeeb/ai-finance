@@ -3,6 +3,13 @@ API Routes - Memory & Context endpoints.
 
 Manages user preferences, conversation context, and session history
 using Redis for fast access and PostgreSQL for persistence.
+
+All endpoints now require a valid session token (see
+backend/api/middleware/auth.py::get_current_user). Where user_id
+appears in the URL path, it's checked against the authenticated user
+and rejected with 403 if it doesn't match. The /memory/activity route
+no longer accepts user_id as a query parameter at all — it's taken
+directly from the verified token.
 """
 
 import json
@@ -11,8 +18,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
+
+from backend.api.middleware.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +104,17 @@ def _get_db(request: Request):
     return db
 
 
+def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+    """Ensure the authenticated user only ever accesses their own memory/context."""
+    authenticated_user_id = current_user["user_id"]
+    if requested_user_id != authenticated_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only access your own resources.",
+        )
+    return authenticated_user_id
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -104,37 +124,37 @@ def _get_db(request: Request):
     response_model=UserContext,
     summary="Get full user context for personalisation",
 )
-async def get_user_context(user_id: str, request: Request) -> UserContext:
+async def get_user_context(
+    user_id: str,
+    request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> UserContext:
+    uid = _verify_ownership(current_user, user_id)
     redis = _get_redis(request)
     db = _get_db(request)
 
-    # Try Redis cache first
-    cache_key = f"user:{user_id}:context"
+    cache_key = f"user:{uid}:context"
     cached = await redis.get(cache_key)
     if cached:
         return UserContext(**json.loads(cached))
 
-    # Fetch from DB
     prefs_rows = await db.fetch_all(
         "SELECT preference_key, preference_value FROM user_preferences WHERE user_id = $1",
-        user_id,
+        uid,
     )
     preferences: Dict[str, Any] = {}
     for row in prefs_rows:
         preferences[row["preference_key"]] = row["preference_value"]
 
-    # Fetch risk profile from users table
-    user_row = await db.fetch_one("SELECT risk_profile FROM users WHERE id = $1", user_id)
+    user_row = await db.fetch_one("SELECT risk_profile FROM users WHERE id = $1", uid)
     risk_profile = str(user_row["risk_profile"]) if user_row and user_row["risk_profile"] else None
 
-    # Fetch financial goals
     goals_rows = await db.fetch_all(
         "SELECT goal_type, target_amount, current_amount, target_date, priority FROM financial_goals WHERE user_id = $1",
-        user_id,
+        uid,
     )
     financial_goals = [dict(g) for g in goals_rows]
 
-    # Fetch recent queries
     recent_rows = await db.fetch_all(
         """
         SELECT query_id, agent_type, output, latency_ms, created_at
@@ -143,7 +163,7 @@ async def get_user_context(user_id: str, request: Request) -> UserContext:
         ORDER BY created_at DESC
         LIMIT 10
         """,
-        user_id,
+        uid,
     )
     recent_queries = []
     for r in recent_rows:
@@ -163,15 +183,14 @@ async def get_user_context(user_id: str, request: Request) -> UserContext:
             "created_at": r["created_at"].isoformat() if hasattr(r["created_at"], "isoformat") else str(r["created_at"]),
         })
 
-    # Fetch portfolio summary
     portfolio = await db.fetch_one(
         "SELECT name, currency, total_value FROM portfolios WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1",
-        user_id,
+        uid,
     )
     portfolio_summary = dict(portfolio) if portfolio else None
 
     context = UserContext(
-        user_id=user_id,
+        user_id=uid,
         preferences=preferences,
         risk_profile=risk_profile,
         financial_goals=financial_goals,
@@ -179,7 +198,6 @@ async def get_user_context(user_id: str, request: Request) -> UserContext:
         portfolio_summary=portfolio_summary,
     )
 
-    # Cache for 5 minutes
     await redis.setex(cache_key, 300, json.dumps(context.model_dump()))
 
     return context
@@ -194,13 +212,14 @@ async def set_preferences(
     user_id: str,
     body: SetPreferencesRequest,
     request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> SetPreferencesResponse:
+    uid = _verify_ownership(current_user, user_id)
     redis = _get_redis(request)
     db = _get_db(request)
 
     updated_keys: List[str] = []
     for key, value in body.preferences.items():
-        # Upsert into PostgreSQL
         await db.execute(
             """
             INSERT INTO user_preferences (id, user_id, preference_key, preference_value)
@@ -209,17 +228,16 @@ async def set_preferences(
                 SET preference_value = $4::jsonb
             """,
             str(uuid.uuid4()),
-            user_id,
+            uid,
             key,
             json.dumps(value),
         )
         updated_keys.append(key)
 
-    # Invalidate cache
-    await redis.delete(f"user:{user_id}:context")
+    await redis.delete(f"user:{uid}:context")
 
     return SetPreferencesResponse(
-        user_id=user_id,
+        user_id=uid,
         updated_keys=updated_keys,
         message=f"Updated {len(updated_keys)} preference(s)",
     )
@@ -233,9 +251,11 @@ async def set_preferences(
 async def get_session_history(
     user_id: str,
     request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
     limit: int = 20,
     offset: int = 0,
 ) -> SessionHistoryResponse:
+    uid = _verify_ownership(current_user, user_id)
     db = _get_db(request)
 
     rows = await db.fetch_all(
@@ -246,14 +266,14 @@ async def get_session_history(
         ORDER BY created_at DESC
         LIMIT $2 OFFSET $3
         """,
-        user_id,
+        uid,
         limit,
         offset,
     )
 
     total_row = await db.fetch_one(
         "SELECT COUNT(*) as cnt FROM agent_executions WHERE user_id = $1",
-        user_id,
+        uid,
     )
     total_count = int(total_row["cnt"]) if total_row else 0
 
@@ -292,7 +312,7 @@ async def get_session_history(
         )
 
     return SessionHistoryResponse(
-        user_id=user_id,
+        user_id=uid,
         sessions=items,
         total_count=total_count,
         has_more=(offset + limit) < total_count,
@@ -309,21 +329,22 @@ async def clear_session(
     user_id: str,
     session_id: str,
     request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> ClearSessionResponse:
+    uid = _verify_ownership(current_user, user_id)
     db = _get_db(request)
     redis = _get_redis(request)
 
     result = await db.execute(
         "DELETE FROM agent_executions WHERE user_id = $1 AND query_id = $2",
-        user_id,
+        uid,
         session_id,
     )
 
-    # Invalidate user context cache
-    await redis.delete(f"user:{user_id}:context")
+    await redis.delete(f"user:{uid}:context")
 
     return ClearSessionResponse(
-        user_id=user_id,
+        user_id=uid,
         session_id=session_id,
         deleted_count=int(result or 0),
         message="Session cleared successfully",
@@ -336,14 +357,14 @@ async def clear_session(
 )
 async def get_recent_activity(
     request: Request,
-    user_id: str = Query(..., min_length=1),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     limit: int = 10,
 ) -> SessionHistoryResponse:
     """
-    Returns the most recent AI query history.
-    Uses the explicit session user. Designed to power the dashboard activity
-    feed without sharing activity between local browser sessions.
+    Returns the most recent AI query history for the authenticated user.
+    Powers the dashboard activity feed.
     """
+    uid = current_user["user_id"]
     db = _get_db(request)
 
     rows = await db.fetch_all(
@@ -354,7 +375,7 @@ async def get_recent_activity(
         ORDER BY created_at DESC
         LIMIT $2
         """,
-        user_id,
+        uid,
         limit,
     )
 
@@ -393,7 +414,7 @@ async def get_recent_activity(
         )
 
     return SessionHistoryResponse(
-        user_id=user_id,
+        user_id=uid,
         sessions=items,
         total_count=len(items),
         has_more=False,

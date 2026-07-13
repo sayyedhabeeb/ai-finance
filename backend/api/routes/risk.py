@@ -2,6 +2,12 @@
 API Routes - Risk analytics endpoints.
 
 Provides risk metrics, stress testing, and anomaly detection.
+
+All endpoints now require a valid session token (see
+backend/api/middleware/auth.py::get_current_user). The user_id in each
+URL path is checked against the authenticated user and rejected with
+403 if it doesn't match — this stops user A from viewing user B's risk
+analytics just by changing the id in the URL.
 """
 
 import logging
@@ -10,8 +16,10 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import numpy as np
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+
+from backend.api.middleware.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +96,17 @@ class AnomaliesResponse(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
+def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+    """Ensure the authenticated user only ever views their own risk data."""
+    authenticated_user_id = current_user["user_id"]
+    if requested_user_id != authenticated_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only access your own resources.",
+        )
+    return authenticated_user_id
+
+
 STANDARD_SCENARIOS = [
     {
         "name": "2008 Financial Crisis",
@@ -138,32 +157,26 @@ def _compute_risk_metrics(returns: np.ndarray, risk_free_rate: float = 0.045) ->
     mean_daily = float(np.mean(returns))
     std_daily = float(np.std(returns, ddof=1))
 
-    # Annualised
     annual_return = mean_daily * 252
     annual_vol = std_daily * np.sqrt(252)
 
-    # Sharpe
     sharpe = (annual_return - risk_free_rate) / annual_vol if annual_vol > 0 else None
 
-    # Sortino (downside deviation)
     negative_returns = returns[returns < 0]
     downside_std = float(np.std(negative_returns, ddof=1)) if len(negative_returns) > 1 else 0.0
     downside_annual = downside_std * np.sqrt(252)
     sortino = (annual_return - risk_free_rate) / downside_annual if downside_annual > 0 else None
 
-    # Max Drawdown
     cumulative = np.cumprod(1 + returns)
     running_max = np.maximum.accumulate(cumulative)
     drawdowns = (cumulative - running_max) / running_max
     max_dd = float(np.min(drawdowns))
 
-    # VaR & CVaR (historical, 95%)
     sorted_returns = np.sort(returns)
     var_idx = int(np.floor(0.05 * len(sorted_returns)))
     var_95 = float(sorted_returns[var_idx])
     cvar_95 = float(np.mean(sorted_returns[: var_idx + 1]))
 
-    # Higher moments
     skewness = float(0.0)
     kurtosis = float(0.0)
     if std_daily > 0 and len(returns) > 3:
@@ -195,7 +208,6 @@ def _detect_anomalies(holdings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         qty = float(h["quantity"])
         avg_cost = float(h["avg_cost"])
 
-        # Check for extreme unrealised loss
         if avg_cost > 0:
             pnl_pct = ((cv / (qty * avg_cost)) - 1.0) * 100
             if pnl_pct < -50:
@@ -231,7 +243,12 @@ def _detect_anomalies(holdings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     response_model=RiskMetricsResponse,
     summary="Get comprehensive risk metrics for user portfolio",
 )
-async def get_risk_metrics(user_id: str, request: Request) -> RiskMetricsResponse:
+async def get_risk_metrics(
+    user_id: str,
+    request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> RiskMetricsResponse:
+    uid = _verify_ownership(current_user, user_id)
     db = getattr(request.app.state, "db", None)
     if db is None:
         raise HTTPException(status_code=503, detail="Database unavailable")
@@ -242,7 +259,7 @@ async def get_risk_metrics(user_id: str, request: Request) -> RiskMetricsRespons
         FROM holdings
         WHERE user_id = $1 AND quantity > 0
         """,
-        user_id,
+        uid,
     )
 
     if not holdings:
@@ -264,13 +281,11 @@ async def get_risk_metrics(user_id: str, request: Request) -> RiskMetricsRespons
     )
 
     if rows:
-        # Build daily portfolio returns (equal-weight for simplicity)
         from collections import defaultdict
         prices: Dict[str, List[float]] = defaultdict(list)
         for r in rows:
             prices[r["symbol"]].append(float(r["close"]))
 
-        # Align to shortest series length
         min_len = min(len(v) for v in prices.values()) if prices else 0
         if min_len < 2:
             raise HTTPException(status_code=400, detail="Insufficient market data for risk computation")
@@ -281,11 +296,10 @@ async def get_risk_metrics(user_id: str, request: Request) -> RiskMetricsRespons
             daily = np.diff(np.array(p)) / np.array(p[:-1])
             returns_matrix[:, i] = daily
 
-        # Equal-weight portfolio returns
         w = np.array([1.0 / len(symbols)] * len(symbols))
         portfolio_returns = returns_matrix @ w
     else:
-        logger.info("risk_metrics.empty_market_history user_id=%s symbols=%s", user_id, symbols)
+        logger.info("risk_metrics.empty_market_history user_id=%s symbols=%s", uid, symbols)
         raise HTTPException(
             status_code=400,
             detail="No persisted market history is available for these holdings yet. Risk metrics cannot be calculated.",
@@ -294,7 +308,7 @@ async def get_risk_metrics(user_id: str, request: Request) -> RiskMetricsRespons
     metrics = _compute_risk_metrics(portfolio_returns)
 
     return RiskMetricsResponse(
-        user_id=user_id,
+        user_id=uid,
         computed_at=datetime.now(timezone.utc).isoformat(),
         beta=metrics.pop("beta", None),
         alpha_annual=metrics.pop("alpha_annual", None),
@@ -314,14 +328,16 @@ async def stress_test(
     user_id: str,
     body: StressTestRequest,
     request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> StressTestResponse:
+    uid = _verify_ownership(current_user, user_id)
     db = getattr(request.app.state, "db", None)
     if db is None:
         raise HTTPException(status_code=503, detail="Database unavailable")
 
     portfolio = await db.fetch_one(
         "SELECT id, total_value FROM portfolios WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1",
-        user_id,
+        uid,
     )
     if portfolio is None:
         raise HTTPException(status_code=404, detail="Portfolio not found")
@@ -337,18 +353,15 @@ async def stress_test(
         float(h.get("market_value", 0) or 0) for h in holdings
     )
 
-    # Build symbol -> value map
     symbol_values: Dict[str, float] = {
         h["symbol"]: float(h.get("market_value", 0) or 0) for h in holdings
     }
 
-    # Build symbol -> sector map
     symbol_to_sector: Dict[str, str] = {}
     for sector, tickers in SECTOR_MAP.items():
         for t in tickers:
             symbol_to_sector[t] = sector
 
-    # Custom shocks override sector defaults
     custom_shocks = body.custom_shocks or {}
 
     results: List[StressTestResult] = []
@@ -387,7 +400,7 @@ async def stress_test(
         )
 
     return StressTestResponse(
-        user_id=user_id,
+        user_id=uid,
         computed_at=datetime.now(timezone.utc).isoformat(),
         results=results,
     )
@@ -398,14 +411,19 @@ async def stress_test(
     response_model=AnomaliesResponse,
     summary="Get detected anomalies in user portfolio",
 )
-async def get_anomalies(user_id: str, request: Request) -> AnomaliesResponse:
+async def get_anomalies(
+    user_id: str,
+    request: Request,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> AnomaliesResponse:
+    uid = _verify_ownership(current_user, user_id)
     db = getattr(request.app.state, "db", None)
     if db is None:
         raise HTTPException(status_code=503, detail="Database unavailable")
 
     portfolio = await db.fetch_one(
         "SELECT id FROM portfolios WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1",
-        user_id,
+        uid,
     )
     if portfolio is None:
         raise HTTPException(status_code=404, detail="Portfolio not found")
@@ -419,7 +437,7 @@ async def get_anomalies(user_id: str, request: Request) -> AnomaliesResponse:
     raw_anomalies = _detect_anomalies(holdings_dicts)
 
     return AnomaliesResponse(
-        user_id=user_id,
+        user_id=uid,
         anomalies=[AnomalyRecord(**a) for a in raw_anomalies],
         total_count=len(raw_anomalies),
     )

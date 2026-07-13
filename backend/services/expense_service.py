@@ -232,7 +232,8 @@ class ExpenseService:
                     "message": "already uploaded bill",
                     "bill": legacy_duplicate,
                 }
-
+    
+            logger.warning("OCR extracted text for user_id=%s: %r", user_id, text)
             # Parse extracted text
             extracted_data = await self._parse_bill_text(text)
             

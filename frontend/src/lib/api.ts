@@ -1,17 +1,13 @@
 // Central API client for the AI Financial Brain frontend.
 //
-// IMPORTANT: This file was missing from the project, which meant the
-// frontend could not compile at all (every page imports from here).
-// That is the root cause behind "uploaded bill info isn't retrieved in
-// chat" — the chat UI, the upload UI, and the user-id plumbing that ties
-// them together did not exist as shippable code.
-//
-// Design notes:
-// - getCurrentUserId() returns a STABLE id persisted in localStorage so
-//   that a bill uploaded from /expenses and a question asked later in
-//   /chat are scoped to the exact same user_id row in Postgres/Weaviate.
-// - Every mutating/listing call explicitly sends user_id as a query
-//   param or form field to match the backend's per-user isolation.
+// AUTH MODEL: signed anonymous session tokens.
+// On first use, the app calls POST /api/v1/session (no credentials
+// required) and receives a signed JWT + a user_id. Both are cached in
+// localStorage. Every subsequent request attaches the token as
+// `Authorization: Bearer <token>`. The backend derives user_id from
+// this token — it is never trusted from anything the client sends
+// directly. This replaces the old model where a client-generated
+// user_id was passed as a plain query/form param with no verification.
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
@@ -20,27 +16,75 @@ const API_BASE =
 const WS_BASE = API_BASE.replace(/^http/, "ws");
 
 const USER_ID_STORAGE_KEY = "afb_user_id";
+const TOKEN_STORAGE_KEY = "afb_session_token";
 
 /**
- * Returns a stable per-browser user id. Generated once and persisted in
- * localStorage so the same "user" is used across uploads, chat, portfolio,
- * goals, etc. Falls back to a fixed demo id during SSR/build.
+ * Ensures a valid signed session exists, creating one via POST /api/v1/session
+ * if none is cached yet. Returns { userId, token }. Safe to call repeatedly —
+ * subsequent calls just re-read the cached values without a network request,
+ * unless no session has been established yet.
+ */
+let _sessionPromise: Promise<{ userId: string; token: string }> | null = null;
+
+async function _fetchNewSession(): Promise<{ userId: string; token: string }> {
+  const existingToken = typeof window !== "undefined"
+    ? window.localStorage.getItem(TOKEN_STORAGE_KEY)
+    : null;
+
+  const response = await fetch(`${API_BASE}/api/v1/session`, {
+    method: "POST",
+    headers: existingToken
+      ? { Authorization: `Bearer ${existingToken}` }
+      : {},
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to establish session: ${response.status}`);
+  }
+
+  const data = await response.json();
+
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(USER_ID_STORAGE_KEY, data.user_id);
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+  }
+
+  return { userId: data.user_id, token: data.token };
+}
+
+export async function ensureSession(): Promise<{ userId: string; token: string }> {
+  if (typeof window === "undefined") {
+    // SSR/build: no real session possible, return a placeholder.
+    return { userId: "demo_user", token: "" };
+  }
+
+  const cachedToken = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  const cachedUserId = window.localStorage.getItem(USER_ID_STORAGE_KEY);
+  if (cachedToken && cachedUserId) {
+    return { userId: cachedUserId, token: cachedToken };
+  }
+
+  // Avoid firing multiple concurrent session-creation requests if several
+  // components mount at once and all need a session immediately.
+  if (!_sessionPromise) {
+    _sessionPromise = _fetchNewSession().finally(() => {
+      _sessionPromise = null;
+    });
+  }
+  return _sessionPromise;
+}
+
+/**
+ * Synchronous accessor for the current user id, kept for any code that
+ * still reads it directly. Prefer ensureSession() in new code, since this
+ * can return an empty session before the first ensureSession() call
+ * resolves.
  */
 export function getCurrentUserId(): string {
   if (typeof window === "undefined") {
     return "demo_user";
   }
-  try {
-    let id = window.localStorage.getItem(USER_ID_STORAGE_KEY);
-    if (!id) {
-      id = `user_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-      window.localStorage.setItem(USER_ID_STORAGE_KEY, id);
-    }
-    return id;
-  } catch {
-    // localStorage unavailable (privacy mode, etc.)
-    return "demo_user";
-  }
+  return window.localStorage.getItem(USER_ID_STORAGE_KEY) || "";
 }
 
 class ApiError extends Error {
@@ -57,6 +101,7 @@ async function request<T = any>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const { token } = await ensureSession();
   const url = `${API_BASE}${path}`;
   let response: Response;
   try {
@@ -66,6 +111,7 @@ async function request<T = any>(
         ...(options.body && !(options.body instanceof FormData)
           ? { "Content-Type": "application/json" }
           : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(options.headers || {}),
       },
     });
@@ -109,11 +155,12 @@ export const apiClient = {
   // Chat / orchestrated query
   // ------------------------------------------------------------------
   async query(queryText: string, userId: string, sessionId: string) {
+    const { userId: authUserId } = await ensureSession();
     return request("/api/v1/query", {
       method: "POST",
       body: JSON.stringify({
         query: queryText,
-        user_id: userId,
+        user_id: authUserId,
         session_id: sessionId,
       }),
     });
@@ -123,9 +170,10 @@ export const apiClient = {
   // Financial document upload (bills, receipts, statements)
   // ------------------------------------------------------------------
   async uploadBill(file: File) {
+    const { userId } = await ensureSession();
     const form = new FormData();
     form.append("file", file);
-    form.append("user_id", getCurrentUserId());
+    form.append("user_id", userId);
     return request("/api/v1/expenses/upload", {
       method: "POST",
       body: form,
@@ -133,38 +181,36 @@ export const apiClient = {
   },
 
   async uploadWeeklyReport(reportText: string) {
+    const { userId } = await ensureSession();
     return request("/api/v1/portfolio/upload-report", {
       method: "POST",
       body: JSON.stringify({
-        user_id: getCurrentUserId(),
+        user_id: userId,
         report_text: reportText,
       }),
     });
   },
 
   async getUploadedBills() {
-    return request(
-      `/api/v1/expenses/uploaded-bills${qs({ user_id: getCurrentUserId() })}`
-    );
+    return request(`/api/v1/expenses/uploaded-bills`);
   },
 
   // ------------------------------------------------------------------
   // Expenses
   // ------------------------------------------------------------------
   async getExpenses() {
-    return request(`/api/v1/expenses/${qs({ user_id: getCurrentUserId() })}`);
+    return request(`/api/v1/expenses/`);
   },
 
   async getExpenseSummary() {
-    return request(
-      `/api/v1/expenses/summary${qs({ user_id: getCurrentUserId() })}`
-    );
+    return request(`/api/v1/expenses/summary`);
   },
 
   async addManualExpense(payload: Record<string, any>) {
+    const { userId } = await ensureSession();
     return request("/api/v1/expenses/", {
       method: "POST",
-      body: JSON.stringify({ user_id: getCurrentUserId(), ...payload }),
+      body: JSON.stringify({ user_id: userId, ...payload }),
     });
   },
 
@@ -172,77 +218,53 @@ export const apiClient = {
   // Portfolio
   // ------------------------------------------------------------------
   async getHoldings() {
-    return request(
-      `/api/v1/portfolio/holdings${qs({ user_id: getCurrentUserId() })}`
-    );
+    return request(`/api/v1/portfolio/holdings`);
   },
 
   async addHolding(payload: Record<string, any>) {
+    const { userId } = await ensureSession();
     return request("/api/v1/portfolio/holding", {
       method: "POST",
-      body: JSON.stringify({ user_id: getCurrentUserId(), ...payload }),
+      body: JSON.stringify({ user_id: userId, ...payload }),
     });
   },
 
   async updateHolding(symbol: string, payload: Record<string, any>) {
-    return request(
-      `/api/v1/portfolio/holding/${encodeURIComponent(symbol)}${qs({
-        user_id: getCurrentUserId(),
-      })}`,
-      {
-        method: "PUT",
-        body: JSON.stringify(payload),
-      }
-    );
+    return request(`/api/v1/portfolio/holding/${encodeURIComponent(symbol)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
   },
 
   async deleteHolding(symbol: string) {
-    return request(
-      `/api/v1/portfolio/holding/${encodeURIComponent(symbol)}${qs({
-        user_id: getCurrentUserId(),
-      })}`,
-      { method: "DELETE" }
-    );
+    return request(`/api/v1/portfolio/holding/${encodeURIComponent(symbol)}`, {
+      method: "DELETE",
+    });
   },
 
   async getPortfolioSummary() {
-    return request(
-      `/api/v1/portfolio/summary${qs({ user_id: getCurrentUserId() })}`
-    );
+    return request(`/api/v1/portfolio/summary`);
   },
 
   async getPortfolioAnalytics() {
-    return request(
-      `/api/v1/portfolio/analytics${qs({ user_id: getCurrentUserId() })}`
-    );
+    return request(`/api/v1/portfolio/analytics`);
   },
 
   async getAllocation() {
-    return request(
-      `/api/v1/portfolio/allocation${qs({ user_id: getCurrentUserId() })}`
-    );
+    return request(`/api/v1/portfolio/allocation`);
   },
 
   async getSnapshots() {
-    return request(
-      `/api/v1/portfolio/snapshots${qs({ user_id: getCurrentUserId() })}`
-    );
+    return request(`/api/v1/portfolio/snapshots`);
   },
 
   async getRiskMetrics() {
-    return request(
-      `/api/v1/portfolio/risk${qs({ user_id: getCurrentUserId() })}`
-    );
+    return request(`/api/v1/portfolio/risk`);
   },
 
   async getRecentActivity() {
     try {
-      return await request(
-        `/api/v1/expenses/history${qs({
-          user_id: getCurrentUserId(),
-          days_back: 30,
-        })}`
-      );
+      return await request(`/api/v1/memory/activity${qs({ limit: 10 })}`);
     } catch {
       return [];
     }
@@ -252,25 +274,26 @@ export const apiClient = {
   // Goals
   // ------------------------------------------------------------------
   async getGoals() {
-    return request(`/api/v1/goals${qs({ user_id: getCurrentUserId() })}`);
+    return request(`/api/v1/goals`);
   },
 
   async createGoal(payload: Record<string, any>) {
+    const { userId } = await ensureSession();
     return request("/api/v1/goals", {
       method: "POST",
-      body: JSON.stringify({ user_id: getCurrentUserId(), ...payload }),
+      body: JSON.stringify({ user_id: userId, ...payload }),
     });
   },
 
   async updateGoal(id: string, payload: Record<string, any>) {
-    return request(`/api/v1/goals/${id}${qs({ user_id: getCurrentUserId() })}`, {
+    return request(`/api/v1/goals/${id}`, {
       method: "PUT",
       body: JSON.stringify(payload),
     });
   },
 
   async deleteGoal(id: string) {
-    return request(`/api/v1/goals/${id}${qs({ user_id: getCurrentUserId() })}`, {
+    return request(`/api/v1/goals/${id}`, {
       method: "DELETE",
     });
   },
@@ -280,14 +303,9 @@ export const apiClient = {
   // style debugging/inspection outside of chat)
   // ------------------------------------------------------------------
   async searchDocuments(query: string, limit = 5) {
-    return request(
-      `/api/v1/documents/search${qs({
-        user_id: getCurrentUserId(),
-        q: query,
-        limit,
-      })}`
-    );
+    return request(`/api/v1/documents/search${qs({ q: query, limit })}`);
   },
+
   // ------------------------------------------------------------------
   // Streaming chat over WebSocket. Resolves with the final text once
   // the backend sends a "done" chunk, calling onStatus for the
@@ -295,19 +313,24 @@ export const apiClient = {
   // UI can show "Thinking..." style progress. Rejects on any
   // connection error so the caller can fall back to apiClient.query().
   // ------------------------------------------------------------------
-  streamQuery(
+  async streamQuery(
     queryText: string,
     userId: string,
     sessionId: string,
     onStatus?: (text: string) => void,
     timeoutMs = 45_000
   ): Promise<string> {
+    const { userId: authUserId, token } = await ensureSession();
+
     return new Promise((resolve, reject) => {
       let settled = false;
       let finalText = "";
+      // The token is passed as a query param because browsers cannot set
+      // custom headers on a native WebSocket connection. The backend's
+      // _authenticate_ws checks for this token query param.
       const url = `${WS_BASE}/ws/stream/${encodeURIComponent(
         sessionId
-      )}?user_id=${encodeURIComponent(userId)}`;
+      )}?user_id=${encodeURIComponent(authUserId)}&token=${encodeURIComponent(token)}`;
 
       let ws: WebSocket;
       try {
@@ -370,7 +393,6 @@ export const apiClient = {
       };
     });
   },
-
 };
 
 export { ApiError };

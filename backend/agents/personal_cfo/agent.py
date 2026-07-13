@@ -38,15 +38,7 @@ logger = structlog.get_logger(__name__)
 
 
 class PersonalCFOAgent(BaseAgent):
-    """Personal CFO Agent.
-
-    Provides comprehensive personal finance guidance:
-    - Budget analysis with 50/30/20 rule (Indian-adapted)
-    - Tax planning under both Old & New regimes (AY 2025-26)
-    - Goal-based financial planning with SIP calculators
-    - Insurance needs analysis (term, health, life)
-    - Retirement corpus planning
-    """
+    """Personal CFO Agent."""
 
     agent_type: AgentType = AgentType.PERSONAL_CFO
     name: str = "Personal CFO"
@@ -54,10 +46,6 @@ class PersonalCFOAgent(BaseAgent):
         "Advises on budgeting, savings, insurance, tax planning, "
         "and retirement planning for Indian users."
     )
-
-    # ------------------------------------------------------------------
-    # System prompt
-    # ------------------------------------------------------------------
 
     _SYSTEM_PROMPT: str = """\
 You are a senior personal financial advisor specialising in Indian \
@@ -123,10 +111,6 @@ When answering goal/planning questions, always:
    available: emergency_fund, retirement, wealth_building, debt_reduction.
 """
 
-    # ------------------------------------------------------------------
-    # Tool registry
-    # ------------------------------------------------------------------
-
     @property
     def tools(self) -> list:
         """Return the list of tools available to this agent."""
@@ -136,19 +120,11 @@ When answering goal/planning questions, always:
         """Return the list of tools registered for this agent."""
         return PERSONAL_CFO_TOOLS
 
-    # ------------------------------------------------------------------
-    # Input validation
-    # ------------------------------------------------------------------
-
     def validate_input(self, task: AgentTask) -> bool:
         """Validate the task has usable content."""
         if not task.query or not task.query.strip():
             return False
         return True
-
-    # ------------------------------------------------------------------
-    # Main execution
-    # ------------------------------------------------------------------
 
     async def execute(self, task: AgentTask) -> AgentResult:
         """Execute a personal finance advisory task."""
@@ -184,11 +160,9 @@ When answering goal/planning questions, always:
                 metadata={"sources": ["postgresql"], "empty_state": True},
             )
 
-        # Build enhanced query with context
         context_str = self._format_context(task.context)
         enhanced_query = task.query
-        
-        # Inject real user financial data into prompt
+
         if "user_expenses" in task.context and task.context["user_expenses"]:
             expenses_summary = "\n".join([f"- {e['merchant']}: ₹{e['amount']} ({e['category']}) due {e['due_date']}" for e in task.context["user_expenses"]])
             enhanced_query += f"\n\n## Your Recent Expenses/Bills\n{expenses_summary}"
@@ -222,14 +196,12 @@ When answering goal/planning questions, always:
             enhanced_query += "\n\n## Stored Monthly Summaries\n" + "\n".join(
                 f"- {item.get('summary_text', '')}" for item in monthly_summaries[:6]
             )
-            
+
         if context_str:
             enhanced_query = f"{enhanced_query}\n\n## Additional Context\n{context_str}"
 
-        # Invoke relevant tools based on query intent
         tool_results = self._invoke_relevant_tools(task)
 
-        # Build prompt with tool results
         messages = [SystemMessage(content=self._SYSTEM_PROMPT)]
 
         user_content = enhanced_query
@@ -239,11 +211,9 @@ When answering goal/planning questions, always:
 
         messages.append(HumanMessage(content=user_content))
 
-        # Call LLM
         response = await self._llm_with_retry_async(messages)
         response_text = response.content if hasattr(response, "content") else str(response)
 
-        # Extract any structured data from the response
         parsed_data = self._extract_json_from_text(response_text)
         if tool_results:
             parsed_data.update(tool_results)
@@ -270,29 +240,15 @@ When answering goal/planning questions, always:
             },
         )
 
-    # ------------------------------------------------------------------
-    # Tool invocation based on intent detection
-    # ------------------------------------------------------------------
-
     def _invoke_relevant_tools(self, task: AgentTask) -> dict[str, Any]:
-        """Detect user intent and invoke appropriate tools.
-
-        All tool inputs are derived from real user data already present in
-        ``task.context`` (``user_expenses``, ``user_goals``) rather than
-        relying on primitive keys (``monthly_income``, ``target_amount``)
-        that were never populated by the orchestrator — which was why these
-        tools never ran even when the user had real data.
-        """
+        """Detect user intent and invoke appropriate tools."""
         query_lower = task.query.lower()
         context = task.context
         results: dict[str, Any] = {}
 
-        # ── Derive expense-category totals from real user_expenses ────────
         user_expenses = context.get("user_expenses") or []
         expense_history = context.get("expense_history") or []
 
-        # Build {category: monthly_amount} from stored expenses, annualising
-        # non-monthly frequencies so budget_calculator gets sensible numbers.
         category_totals: dict[str, float] = {}
         for exp in list(user_expenses) + (expense_history if isinstance(expense_history, list) else []):
             try:
@@ -309,17 +265,14 @@ When answering goal/planning questions, always:
             except Exception:
                 continue
 
-        # Detect subscription-like expenses (recurring flag or monthly/yearly freq)
         subscriptions = [
             exp for exp in list(user_expenses) + (expense_history if isinstance(expense_history, list) else [])
             if exp.get("recurring_flag") or str(exp.get("frequency", "")).lower() in ("monthly", "yearly", "weekly")
         ]
 
-        # Detect overspending: categories where a single item > 30% of total or total > income
         total_expenses_monthly = sum(category_totals.values())
         monthly_income = float(context.get("monthly_income") or context.get("income") or 0)
 
-        # --- Budget / spending / overspending analysis ---
         budget_keywords = [
             "budget", "spending", "expense", "saving rate", "50/30/20",
             "monthly budget", "cash flow", "how much should i spend",
@@ -328,7 +281,6 @@ When answering goal/planning questions, always:
         ]
         if any(kw in query_lower for kw in budget_keywords):
             if category_totals:
-                # Use a placeholder income if none provided so we can still show ratios
                 income_for_calc = monthly_income if monthly_income > 0 else (total_expenses_monthly * 1.3)
                 try:
                     results["budget_analysis"] = budget_calculator.invoke({
@@ -339,7 +291,6 @@ When answering goal/planning questions, always:
                 except Exception:
                     pass
 
-            # Subscription summary
             if subscriptions and any(k in query_lower for k in ("subscription", "recurring", "cancel")):
                 results["subscription_summary"] = {
                     "count": len(subscriptions),
@@ -359,7 +310,6 @@ When answering goal/planning questions, always:
                     ],
                 }
 
-        # --- Tax estimation ---
         tax_keywords = [
             "tax", "income tax", "regime", "80c", "80d", "deduction",
             "tax saving", "old regime", "new regime", "slab",
@@ -382,7 +332,6 @@ When answering goal/planning questions, always:
                 except Exception:
                     pass
 
-        # --- Goal planning — derived from real user_goals ─────────────────
         goal_keywords = [
             "goal", "plan", "retire", "child education", "home purchase",
             "car", "wedding", "sip", "target amount", "how much to invest",
@@ -392,7 +341,6 @@ When answering goal/planning questions, always:
         if any(kw in query_lower for kw in goal_keywords):
             user_goals = context.get("user_goals") or []
             if user_goals:
-                # Run goal_planner for each stored goal
                 goal_results = []
                 for goal in user_goals[:5]:
                     target = float(goal.get("target_amount") or 0)
@@ -400,7 +348,6 @@ When answering goal/planning questions, always:
                     monthly = float(goal.get("monthly_contribution") or 0)
                     if target <= 0:
                         continue
-                    # Calculate time horizon from target_date if available
                     time_horizon = float(context.get("time_horizon_years") or 10.0)
                     if goal.get("target_date"):
                         try:
@@ -428,7 +375,6 @@ When answering goal/planning questions, always:
                 if goal_results:
                     results["goal_plans"] = goal_results
             elif context.get("target_amount", 0):
-                # Fallback: user provided a target in the query context directly
                 target = float(context.get("target_amount", 0))
                 if target > 0:
                     try:
@@ -444,7 +390,6 @@ When answering goal/planning questions, always:
                     except Exception:
                         pass
 
-        # --- Insurance analysis ---
         insurance_keywords = [
             "insurance", "insure", "cover", "term plan", "health insurance",
             "life cover", "premium", "sum assured", "protection",
@@ -514,9 +459,12 @@ When answering goal/planning questions, always:
             if category:
                 params["category"] = category
 
+            from backend.config.settings import get_settings
+            api_port = get_settings().api_port
+
             async with httpx.AsyncClient(timeout=5.0) as client:
                 resp = await client.get(
-                    "http://localhost:8000/api/v1/expenses/history",
+                    f"http://localhost:{api_port}/api/v1/expenses/history",
                     params=params,
                 )
                 data = resp.json()
@@ -542,10 +490,6 @@ When answering goal/planning questions, always:
             logger.warning(f"Could not fetch expense context: {e}")
             return ""
 
-    # ------------------------------------------------------------------
-    # Specialised public methods
-    # ------------------------------------------------------------------
-
     def analyze_financial_health(
         self,
         monthly_income: float,
@@ -554,50 +498,27 @@ When answering goal/planning questions, always:
         age: int = 30,
         dependents: int = 0,
     ) -> dict[str, Any]:
-        """Generate a comprehensive financial health assessment.
-
-        Parameters
-        ----------
-        monthly_income:
-            Gross monthly income in INR.
-        expenses:
-            Category-wise monthly expenses.
-        annual_income:
-            Annual gross income (auto-calculated if 0).
-        age:
-            User age.
-        dependents:
-            Number of dependents.
-
-        Returns
-        -------
-        dict
-            Combined analysis from budget, tax, insurance, and goal tools.
-        """
+        """Generate a comprehensive financial health assessment."""
         annual = annual_income or (monthly_income * 12)
         health: dict[str, Any] = {}
 
-        # Budget
         health["budget"] = budget_calculator.invoke({
             "monthly_income": monthly_income,
             "expenses": expenses,
             "savings_target_pct": 20.0,
         })
 
-        # Tax comparison
         health["tax"] = tax_estimator.invoke({
             "annual_income": annual,
             "regime": "new",
         })
 
-        # Insurance check
         health["insurance"] = insurance_analyzer.invoke({
             "age": age,
             "annual_income": annual,
             "dependents": dependents,
         })
 
-        # Emergency fund assessment
         total_expenses = sum(expenses.values())
         emergency_months = 6
         emergency_target = total_expenses * emergency_months
@@ -615,22 +536,7 @@ When answering goal/planning questions, always:
         expenses: dict[str, float],
         savings_target_pct: float = 20.0,
     ) -> dict[str, Any]:
-        """Create a detailed budget plan.
-
-        Parameters
-        ----------
-        monthly_income:
-            Gross monthly income in INR.
-        expenses:
-            Current expense breakdown.
-        savings_target_pct:
-            Desired savings rate.
-
-        Returns
-        -------
-        dict
-            Budget analysis with recommendations.
-        """
+        """Create a detailed budget plan."""
         return budget_calculator.invoke({
             "monthly_income": monthly_income,
             "expenses": expenses,
@@ -646,28 +552,7 @@ When answering goal/planning questions, always:
         home_loan_interest: float = 0.0,
         hra_exempt: float = 0.0,
     ) -> dict[str, Any]:
-        """Suggest tax-saving investments and regime choice.
-
-        Parameters
-        ----------
-        annual_income:
-            Annual income in INR.
-        regime:
-            Current regime preference.
-        existing_80c:
-            Current 80C investments.
-        existing_80d:
-            Current 80D investments.
-        home_loan_interest:
-            Annual home loan interest paid.
-        hra_exempt:
-            HRA exemption received.
-
-        Returns
-        -------
-        dict
-            Tax analysis with recommendations.
-        """
+        """Suggest tax-saving investments and regime choice."""
         return tax_estimator.invoke({
             "annual_income": annual_income,
             "regime": regime,
@@ -687,39 +572,13 @@ When answering goal/planning questions, always:
         expected_return_pct: float = 12.0,
         inflation_pct: float = 6.0,
     ) -> dict[str, Any]:
-        """Plan retirement corpus and monthly SIP targets.
-
-        Parameters
-        ----------
-        current_age:
-            Current age.
-        retirement_age:
-            Desired retirement age.
-        monthly_expenses_today:
-            Current monthly expenses in INR.
-        current_savings:
-            Current retirement savings in INR.
-        monthly_contribution:
-            Current monthly SIP for retirement.
-        expected_return_pct:
-            Expected annual return.
-        inflation_pct:
-            Expected inflation rate.
-
-        Returns
-        -------
-        dict
-            Retirement planning analysis.
-        """
+        """Plan retirement corpus and monthly SIP targets."""
         years_to_retire = retirement_age - current_age
         if years_to_retire <= 0:
             return {"error": "Retirement age must be greater than current age"}
 
-        # Future monthly expenses at retirement (inflation-adjusted)
         future_monthly = monthly_expenses_today * (1 + inflation_pct / 100) ** years_to_retire
-        # Annual expenses at retirement
         future_annual = future_monthly * 12
-        # Corpus needed (4% withdrawal rule, adjusted for Indian ~5% SWR)
         withdrawal_rate = 0.04
         required_corpus = future_annual / withdrawal_rate
 
@@ -733,39 +592,18 @@ When answering goal/planning questions, always:
             "inflation_pct": inflation_pct,
         })
 
-    # ------------------------------------------------------------------
-    # Confidence estimation
-    # ------------------------------------------------------------------
-
     @staticmethod
     def _estimate_confidence(
         task: AgentTask,
         response_text: str,
         data: dict[str, Any],
     ) -> float:
-        """Estimate confidence for the personal finance analysis.
-
-        Parameters
-        ----------
-        task:
-            Original task.
-        response_text:
-            LLM output text.
-        data:
-            Extracted tool data.
-
-        Returns
-        -------
-        float
-            Confidence score between 0 and 1.
-        """
+        """Estimate confidence for the personal finance analysis."""
         confidence = 0.70
 
-        # More context = higher confidence
         if data:
             confidence += 0.10
 
-        # If tools were invoked and returned results
         has_tool_results = any(
             isinstance(v, dict) and "error" not in v
             for v in data.values()
@@ -773,11 +611,9 @@ When answering goal/planning questions, always:
         if has_tool_results:
             confidence += 0.10
 
-        # Specific financial data in context
         if task.context.get("monthly_income") or task.context.get("annual_income"):
             confidence += 0.05
 
-        # Response quality signals
         if len(response_text) > 300:
             confidence += 0.05
 
@@ -786,4 +622,3 @@ When answering goal/planning questions, always:
             confidence -= 0.10
 
         return max(0.0, min(confidence, 1.0))
-

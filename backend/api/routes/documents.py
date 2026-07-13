@@ -1,8 +1,16 @@
-"""Financial Document Memory API Routes."""
+"""
+Financial Document Memory API Routes.
+
+All endpoints now require a valid session token (see
+backend/api/middleware/auth.py::get_current_user). The user_id used for
+every database read/write is taken from that verified token, never from
+a client-supplied query parameter. Uploads are validated for size and
+content type via backend.api.upload_validation before any OCR/parsing
+is attempted.
+"""
 
 import logging
 from typing import Any, Dict, List
-from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile, HTTPException, Request, Body, Path, status
 
@@ -10,6 +18,8 @@ from backend.database.connection import get_db
 from backend.observability.metrics import OCR_UPLOADS_TOTAL, UPLOADS_TOTAL
 from backend.services.document_storage import DocumentStorageService
 from backend.services.financial_document_manager import FinancialDocumentManager
+from backend.api.middleware.auth import get_current_user
+from backend.api.upload_validation import validate_upload, ALLOWED_DOCUMENT_CONTENT_TYPES
 
 logger = logging.getLogger(__name__)
 
@@ -19,8 +29,8 @@ router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
 @router.post("/upload", response_model=Dict[str, Any])
 async def upload_document(
     request: Request,
-    user_id: str = Query(..., min_length=1, description="User ID for document isolation"),
     file: UploadFile = File(...),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     db=Depends(get_db),
 ) -> Dict[str, Any]:
     """
@@ -36,22 +46,16 @@ async def upload_document(
             "error": error message if failed
         }
     """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="user_id is required")
+    user_id = current_user["user_id"]
 
     try:
-        # Read file content
         content = await file.read()
 
-        if not content:
-            UPLOADS_TOTAL.labels(route="documents.upload", status="failure").inc()
-            raise HTTPException(status_code=400, detail="File is empty")
+        # Validate size + content type BEFORE any OCR/parsing work happens.
+        # Raises HTTPException(413) for oversized files, HTTPException(415)
+        # for disallowed types — both handled by the except block below.
+        validate_upload(file, content, ALLOWED_DOCUMENT_CONTENT_TYPES)
 
-        if len(content) > 100 * 1024 * 1024:
-            UPLOADS_TOTAL.labels(route="documents.upload", status="failure").inc()
-            raise HTTPException(status_code=413, detail="File exceeds 100MB limit")
-
-        # Process document
         manager = FinancialDocumentManager(db, getattr(request.app.state, "weaviate", None))
         result = await manager.upload_financial_document(
             user_id=user_id,
@@ -91,8 +95,9 @@ async def upload_document(
 
         return result
 
-    except HTTPException:
-        raise
+    except HTTPException as http_exc:
+        UPLOADS_TOTAL.labels(route="documents.upload", status="failure").inc()
+        raise http_exc
     except Exception as exc:
         UPLOADS_TOTAL.labels(route="documents.upload", status="failure").inc()
         OCR_UPLOADS_TOTAL.labels(
@@ -106,18 +111,12 @@ async def upload_document(
 
 @router.get("/list", response_model=List[Dict[str, Any]])
 async def list_documents(
-    user_id: str = Query(..., min_length=1, description="User ID"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     document_type: str = Query(None, description="Filter by document type (bill, invoice, expense_sheet, etc.)"),
     db=Depends(get_db),
 ) -> List[Dict[str, Any]]:
-    """
-    List all uploaded financial documents for a user.
-
-    Returns:
-        List of document metadata with upload timestamps.
-    """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="user_id is required")
+    """List all uploaded financial documents for a user."""
+    user_id = current_user["user_id"]
 
     try:
         sql = """
@@ -160,21 +159,15 @@ async def list_documents(
 
 @router.get("/search", response_model=List[Dict[str, Any]])
 async def search_documents(
-    user_id: str = Query(..., min_length=1, description="User ID"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     q: str = Query(..., description="Search query (e.g., 'Apollo Pharmacy', 'medicine', 'April')"),
     merchant: str = Query(None, description="Filter by merchant name"),
     category: str = Query(None, description="Filter by category (medical, groceries, etc.)"),
     limit: int = Query(5, ge=1, le=50),
     db=Depends(get_db),
 ) -> List[Dict[str, Any]]:
-    """
-    Search financial document chunks with semantic matching.
-
-    Returns:
-        List of relevant document chunks with metadata and relevance scores.
-    """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="user_id is required")
+    """Search financial document chunks with semantic matching."""
+    user_id = current_user["user_id"]
 
     if not q or len(q.strip()) < 2:
         raise HTTPException(status_code=400, detail="Search query must be at least 2 characters")
@@ -207,32 +200,19 @@ async def search_documents(
 
 @router.get("/history", response_model=Dict[str, Any])
 async def get_document_history(
-    user_id: str = Query(..., min_length=1, description="User ID"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     document_type: str = Query(None, description="Filter by type"),
     days: int = Query(30, ge=1, le=365, description="Days of history to retrieve"),
     db=Depends(get_db),
 ) -> Dict[str, Any]:
-    """
-    Get aggregated document history and statistics for a user.
-
-    Returns:
-        {
-            "total_documents": count,
-            "by_type": {type: count, ...},
-            "by_merchant": {merchant: count, ...},
-            "by_category": {category: total_amount, ...},
-            "latest_documents": [...]
-        }
-    """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="user_id is required")
+    """Get aggregated document history and statistics for a user."""
+    user_id = current_user["user_id"]
 
     try:
         from datetime import datetime, timedelta, timezone
 
         cutoff_date = datetime.now(timezone.utc) - timedelta(days=days)
 
-        # Get document statistics
         sql = """
             SELECT
                 COUNT(*) as total_count,
@@ -254,7 +234,6 @@ async def get_document_history(
         stats_by_type = {row["document_type"]: row["total_count"] for row in doc_rows}
         total_documents = sum(stats_by_type.values())
 
-        # Get latest documents
         latest_sql = """
             SELECT file_id, original_filename, document_type, upload_timestamp, extracted_data
             FROM financial_documents
@@ -291,17 +270,11 @@ async def get_document_history(
 
 @router.get("/merchants", response_model=List[str])
 async def get_merchants(
-    user_id: str = Query(..., min_length=1, description="User ID"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     db=Depends(get_db),
 ) -> List[str]:
-    """
-    Get list of unique merchants from all uploaded documents.
-
-    Returns:
-        List of merchant names sorted by frequency.
-    """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="user_id is required")
+    """Get list of unique merchants from all uploaded documents."""
+    user_id = current_user["user_id"]
 
     try:
         sql = """
@@ -327,17 +300,11 @@ async def get_merchants(
 
 @router.get("/categories", response_model=List[str])
 async def get_categories(
-    user_id: str = Query(..., min_length=1, description="User ID"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     db=Depends(get_db),
 ) -> List[str]:
-    """
-    Get list of unique expense categories from all uploaded documents.
-
-    Returns:
-        List of categories.
-    """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="user_id is required")
+    """Get list of unique expense categories from all uploaded documents."""
+    user_id = current_user["user_id"]
 
     try:
         sql = """
@@ -364,12 +331,11 @@ async def get_categories(
 @router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(
     file_id: str = Path(..., description="Unique file ID of the uploaded document"),
-    user_id: str = Query(..., min_length=1, description="User ID"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     db=Depends(get_db),
 ) -> None:
     """Delete an uploaded financial document and its associated semantic chunks."""
-    if not user_id:
-        raise HTTPException(status_code=400, detail="user_id is required")
+    user_id = current_user["user_id"]
 
     try:
         row = await db.fetch_one(
@@ -398,13 +364,13 @@ async def delete_document(
 @router.patch("/{file_id}", response_model=Dict[str, Any])
 async def update_document(
     file_id: str = Path(..., description="Unique file ID of the uploaded document"),
-    user_id: str = Query(..., min_length=1, description="User ID"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
     extracted_data: Dict[str, Any] | None = Body(None, description="Corrected or updated extracted metadata"),
     db=Depends(get_db),
 ) -> Dict[str, Any]:
     """Update extracted metadata for an uploaded financial document."""
-    if not user_id:
-        raise HTTPException(status_code=400, detail="user_id is required")
+    user_id = current_user["user_id"]
+
     if extracted_data is None:
         raise HTTPException(status_code=400, detail="extracted_data is required")
 

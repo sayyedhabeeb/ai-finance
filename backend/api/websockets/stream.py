@@ -8,6 +8,8 @@ from typing import Optional
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
+from backend.api.routes.query import _complete_query
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
@@ -180,26 +182,68 @@ async def websocket_stream(websocket: WebSocket, session_id: str):
                     await websocket.send_json({"error": "Empty query"})
                     continue
 
+                # Optional: the REST /query/stream endpoint returns a query_id
+                # in its response metadata. If the client echoes it back here,
+                # we can mark that stored entry completed/failed once this
+                # streaming turn finishes. If it's absent, streaming still
+                # works exactly as before — this is additive, not required.
+                query_id = message.get("query_id")
+
                 start = time.perf_counter()
                 model_inference_count.labels(model_name="financial_analyst").inc()
-                async for chunk in _generate_agent_stream(
-                    query_text,
-                    user_id,
-                    session_id,
-                    redis_client,
-                ):
-                    await websocket.send_json(
-                        {
-                            "chunk_id": chunk["chunk_id"],
-                            "type": chunk["type"],
-                            "content": chunk.get("content", ""),
-                            "done": chunk["type"] == "done",
-                            "metadata": chunk.get("metadata"),
-                        }
+                last_chunk = None
+                stream_error: Optional[str] = None
+                try:
+                    async for chunk in _generate_agent_stream(
+                        query_text,
+                        user_id,
+                        session_id,
+                        redis_client,
+                    ):
+                        last_chunk = chunk
+                        await websocket.send_json(
+                            {
+                                "chunk_id": chunk["chunk_id"],
+                                "type": chunk["type"],
+                                "content": chunk.get("content", ""),
+                                "done": chunk["type"] == "done",
+                                "metadata": chunk.get("metadata"),
+                            }
+                        )
+                except Exception as stream_exc:
+                    stream_error = str(stream_exc)
+                    logger.exception(
+                        "Agent stream failed session=%s query_id=%s", session_id, query_id
                     )
+                    await websocket.send_json({"error": stream_error})
+
                 model_inference_latency.labels(model_name="financial_analyst").observe(
                     time.perf_counter() - start
                 )
+
+                if query_id:
+                    try:
+                        if stream_error is not None:
+                            await _complete_query(
+                                websocket,
+                                query_id,
+                                {"status": "failed", "error": stream_error},
+                            )
+                        else:
+                            await _complete_query(
+                                websocket,
+                                query_id,
+                                {
+                                    "status": "success",
+                                    "answer": (last_chunk or {}).get("content", ""),
+                                },
+                            )
+                    except Exception:
+                        logger.warning(
+                            "Failed to mark query_id=%s completed in query store",
+                            query_id,
+                            exc_info=True,
+                        )
             elif action == "close":
                 await websocket.send_json({"action": "closing"})
                 break
