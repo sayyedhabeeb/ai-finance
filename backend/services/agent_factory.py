@@ -113,7 +113,7 @@ class AgentFactory:
         return cls(**self._agent_kwargs)
 
     @classmethod
-    def from_settings(cls) -> "AgentFactory":
+    def from_settings(cls) -> AgentFactory:
         """Build an AgentFactory using the application settings."""
         from backend.config.settings import get_settings
 
@@ -136,7 +136,7 @@ def _resolve_agent_type(agent_type: str) -> AgentType:
 def _build_llm_from_settings(settings: Any) -> BaseChatModel | None:
     """Instantiate a LangChain LLM from application settings using Groq."""
     import os
-    
+
     provider = str(settings.llm_provider).lower().strip()
 
     if provider == "groq":
@@ -149,7 +149,7 @@ def _build_llm_from_settings(settings: Any) -> BaseChatModel | None:
                 provider="groq",
             )
             return None
-        
+
         try:
             llm = ChatGroq(
                 api_key=api_key,

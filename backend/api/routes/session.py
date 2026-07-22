@@ -21,10 +21,10 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 
 from backend.api.middleware.auth import (
+    SESSION_TOKEN_TTL_SECONDS,
     decode_jwt,
     encode_jwt,
     security_scheme,
-    SESSION_TOKEN_TTL_SECONDS,
 )
 
 logger = logging.getLogger(__name__)

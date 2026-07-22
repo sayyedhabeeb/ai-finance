@@ -11,11 +11,8 @@ Tables:
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-import uuid
-from datetime import datetime, timezone
 from typing import Any
 
 import asyncpg
@@ -137,7 +134,7 @@ class PersonalFinanceVectorStore:
             raise RuntimeError("Vector store is not connected. Call await connect() first.")
         return self._pool
 
-    async def __aenter__(self) -> "PersonalFinanceVectorStore":
+    async def __aenter__(self) -> PersonalFinanceVectorStore:
         await self.connect()
         return self
 
@@ -279,7 +276,7 @@ class PersonalFinanceVectorStore:
     def _compute_checksum(content: str, source: str) -> str:
         """Compute SHA-256 checksum for deduplication."""
         import hashlib
-        return hashlib.sha256(f"{content}:{source}".encode("utf-8")).hexdigest()
+        return hashlib.sha256(f"{content}:{source}".encode()).hexdigest()
 
     # ── Vector search ───────────────────────────────────────
 

@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Any
 
@@ -19,14 +19,14 @@ from backend.config.settings import (
     WEAVIATE_URL,
     get_settings,
 )
-from backend.rag.embeddings.embedder import EmbeddingService
-from backend.rag.market.weaviate_client import MarketWeaviateClient
-from backend.rag.models import RetrievalResult
 from backend.observability.metrics import (
     RETRIEVAL_EMPTY_TOTAL,
     RETRIEVAL_LATENCY_SECONDS,
     WEAVIATE_QUERY_LATENCY_SECONDS,
 )
+from backend.rag.embeddings.embedder import EmbeddingService
+from backend.rag.market.weaviate_client import MarketWeaviateClient
+from backend.rag.models import RetrievalResult
 from backend.services.query_parser import entity_aliases, parse_query
 
 logger = logging.getLogger(__name__)
@@ -56,7 +56,7 @@ def _freshness_filters(collection: str, days: int) -> dict[str, Any] | None:
     if field is None:
         return None
 
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+    cutoff = (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%d")
     return {field: {"$gte": cutoff}}
 
 
@@ -180,10 +180,10 @@ def _keyword_overlap(query: str, item: RetrievalResult) -> float:
 def _freshness_score(item: RetrievalResult) -> float:
     raw_date = _result_date_key(item)[:10]
     try:
-        dt = datetime.fromisoformat(raw_date).replace(tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(raw_date).replace(tzinfo=UTC)
     except ValueError:
         return 0.0
-    age_days = max(0, (datetime.now(timezone.utc) - dt).days)
+    age_days = max(0, (datetime.now(UTC) - dt).days)
     return max(0.0, 1.0 - (age_days / 30.0))
 
 
@@ -443,7 +443,7 @@ def cleanup_old_documents(
         logger.warning("Cleanup skipped for unsupported collection: %s", collection)
         return 0
 
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+    cutoff = (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%d")
     stale = 0
 
     try:
@@ -624,7 +624,7 @@ async def retrieve_financial_documents(
             chunk_text = row["chunk_text"].lower()
             keyword_score = sum(1 for term in query_terms if term in chunk_text) / max(1, len(query_terms))
             uploaded_at = row["upload_timestamp"]
-            age_days = max(0, (datetime.now(timezone.utc) - uploaded_at).days) if uploaded_at else 365
+            age_days = max(0, (datetime.now(UTC) - uploaded_at).days) if uploaded_at else 365
             recency_score = max(0.1, 1.0 - min(age_days, 365) / 365.0)
             priority = float(row["retrieval_priority"] or 1.0)
             semantic_score = semantic_by_chunk.get(str(row["id"]), 0.0)
@@ -666,7 +666,7 @@ async def retrieve_financial_documents(
         )
         return results
 
-    except Exception as exc:
+    except Exception:
         RETRIEVAL_LATENCY_SECONDS.labels(collection=collection_name, status="failure").observe(
             time.perf_counter() - start
         )

@@ -11,10 +11,11 @@ Professional-grade risk assessment:
 """
 
 import logging
-import numpy as np
-from decimal import Decimal
-from typing import Dict, List, Any, Optional
 from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ class RiskAnalyzer:
     def __init__(self, db):
         self.db = db
 
-    async def analyze_portfolio_risk(self, user_id: str) -> Dict[str, Any]:
+    async def analyze_portfolio_risk(self, user_id: str) -> dict[str, Any]:
         """
         Comprehensive risk analysis.
         Returns: risk assessment with warnings and recommendations.
@@ -92,7 +93,7 @@ class RiskAnalyzer:
             "timestamp": datetime.utcnow().isoformat(),
         }
 
-    async def _get_holdings(self, user_id: str) -> List[Dict[str, Any]]:
+    async def _get_holdings(self, user_id: str) -> list[dict[str, Any]]:
         """Fetch holdings for risk analysis."""
         rows = await self.db.fetch_all(
             """
@@ -108,8 +109,8 @@ class RiskAnalyzer:
         return [dict(r) for r in rows]
 
     def _analyze_single_stock_concentration(
-        self, holdings: List[Dict[str, Any]], total_value: float
-    ) -> Dict[str, Any]:
+        self, holdings: list[dict[str, Any]], total_value: float
+    ) -> dict[str, Any]:
         """Analyze single-stock concentration risk."""
         weights = [h["market_value"] / total_value * 100 for h in holdings]
         max_weight = max(weights) if weights else 0
@@ -144,8 +145,8 @@ class RiskAnalyzer:
         }
 
     def _analyze_sector_exposure(
-        self, holdings: List[Dict[str, Any]], total_value: float
-    ) -> Dict[str, Any]:
+        self, holdings: list[dict[str, Any]], total_value: float
+    ) -> dict[str, Any]:
         """Analyze sector-level concentration risk."""
         sector_totals = {}
         for h in holdings:
@@ -184,8 +185,8 @@ class RiskAnalyzer:
         }
 
     def _analyze_industry_exposure(
-        self, holdings: List[Dict[str, Any]], total_value: float
-    ) -> Dict[str, Any]:
+        self, holdings: list[dict[str, Any]], total_value: float
+    ) -> dict[str, Any]:
         """Analyze industry-level concentration."""
         industry_totals = {}
         for h in holdings:
@@ -204,8 +205,8 @@ class RiskAnalyzer:
         }
 
     async def _analyze_volatility_concentration(
-        self, holdings: List[Dict[str, Any]]
-    ) -> Dict[str, Any]:
+        self, holdings: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         """Check if portfolio is concentrated in volatile stocks."""
         # Simplified: flag if multiple high-volatility stocks dominate
         # In production, fetch historical volatility for each stock
@@ -237,7 +238,7 @@ class RiskAnalyzer:
             "recommendation": f"Portfolio has {len(high_vol_symbols)} high-volatility positions. Consider balancing with stable assets.",
         }
 
-    async def _calculate_downside_risk(self, user_id: str) -> Dict[str, Any]:
+    async def _calculate_downside_risk(self, user_id: str) -> dict[str, Any]:
         """Calculate Value-at-Risk and Conditional VaR."""
         snapshots = await self.db.fetch_all(
             """
@@ -276,7 +277,7 @@ class RiskAnalyzer:
             "interpretation": f"In 95% of cases, daily loss won't exceed {abs(var_95 * 100):.2f}%",
         }
 
-    def _analyze_cash_position(self, total_value: float) -> Dict[str, Any]:
+    def _analyze_cash_position(self, total_value: float) -> dict[str, Any]:
         """Analyze whether cash reserve is sufficient."""
         # Assume we should have some cash (typically tracked separately)
         # For now, flag if all wealth is in stocks
@@ -286,7 +287,7 @@ class RiskAnalyzer:
             "risk_score": 50.0,  # Moderate due to 0% cash
         }
 
-    async def _analyze_correlation_risk(self, holdings: List[Dict[str, Any]]) -> Dict[str, Any]:
+    async def _analyze_correlation_risk(self, holdings: list[dict[str, Any]]) -> dict[str, Any]:
         """Analyze correlation risk between positions."""
         # Simplified: check if many holdings are in same sector
         sectors = [h.get("sector", "Unknown") for h in holdings]
@@ -305,14 +306,14 @@ class RiskAnalyzer:
 
     def _generate_risk_warnings(
         self,
-        single_stock: Dict,
-        sector: Dict,
-        industry: Dict,
-        volatility: Dict,
-        downside: Dict,
-        cash: Dict,
-        correlation: Dict,
-    ) -> List[str]:
+        single_stock: dict,
+        sector: dict,
+        industry: dict,
+        volatility: dict,
+        downside: dict,
+        cash: dict,
+        correlation: dict,
+    ) -> list[str]:
         """Generate professional risk warnings."""
         warnings = []
 
@@ -352,12 +353,12 @@ class RiskAnalyzer:
 
     def _calculate_overall_risk_score(
         self,
-        single_stock: Dict,
-        sector: Dict,
-        industry: Dict,
-        volatility: Dict,
-        downside: Dict,
-        cash: Dict,
+        single_stock: dict,
+        sector: dict,
+        industry: dict,
+        volatility: dict,
+        downside: dict,
+        cash: dict,
     ) -> float:
         """Calculate overall portfolio risk score (0-100)."""
         scores = [
@@ -408,7 +409,7 @@ class RiskAnalyzer:
         else:
             return f"Good {sector} diversification."
 
-    def _empty_risk_analysis(self) -> Dict[str, Any]:
+    def _empty_risk_analysis(self) -> dict[str, Any]:
         """Return empty risk analysis."""
         return {
             "single_stock_risk": {"risk_level": "unknown"},

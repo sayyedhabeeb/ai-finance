@@ -36,14 +36,15 @@ import re
 import time
 import traceback
 import uuid
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING, Any
 
 import structlog
-from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from backend.services.agent_factory import AgentFactory
     from langgraph.graph.state import CompiledStateGraph as CompiledGraph
+
+    from backend.services.agent_factory import AgentFactory
 else:
     # At runtime we don't need the type; just use Any for the annotation.
     CompiledGraph: type = None  # type: ignore[assignment,misc]
@@ -165,7 +166,7 @@ class _Dependencies:
 
     def __init__(
         self,
-        agent_factory: "AgentFactory | None" = None,
+        agent_factory: AgentFactory | None = None,
         query_router: Any = None,
         synthesizer: Any = None,
     ) -> None:
@@ -257,17 +258,17 @@ async def _execute_single_agent(
     monthly_summaries = []
     try:
         from backend.database.connection import DatabaseManager
-        from backend.services.portfolio_service import PortfolioService
         from backend.services.expense_service import ExpenseService
-        
+        from backend.services.portfolio_service import PortfolioService
+
         db_mgr = DatabaseManager()
         await db_mgr.initialize_pool()
-        
+
         user_id = state["user_id"]
-        
+
         portfolio_svc = PortfolioService(db_mgr)
         expense_svc = ExpenseService(db_mgr)
-        
+
         holdings_data = await portfolio_svc.get_holdings(user_id)
         expenses_data = await expense_svc.get_expenses(user_id)
         goal_rows = await db_mgr.fetch_all(
@@ -298,7 +299,7 @@ async def _execute_single_agent(
                 top_k=8,
             )
             monthly_summaries = await retrieve_monthly_summaries(db_mgr, user_id=user_id)
-        
+
         await db_mgr.close_pool()
     except Exception as exc:
         logger.warning("orchestrator.financial_data_fetch_failed", error=str(exc))
@@ -1297,17 +1298,17 @@ class Orchestrator:
         max_revisions: int = 0,
         min_quality_score: float = 0.75,
         timeout_seconds: float = 120.0,
-        agent_factory: "AgentFactory | None" = None,
+        agent_factory: AgentFactory | None = None,
     ) -> None:
         logger.info("orchestrator.initializing")
         # Initialise global deps
         from backend.config.settings import get_settings
         settings = get_settings()
-        
+
         # Build LLM from settings to pass to synthesizer and factory
         _llm = _build_llm_from_settings_lazy(settings)
         logger.info("orchestrator.dependencies_loaded")
-        
+
         # Task 5: Add a startup log to confirm LLM loaded
         import logging
         logging.getLogger(__name__).info(f"Orchestrator LLM loaded: {type(_llm).__name__ if _llm else 'NONE — CHECK GROQ_API_KEY'}")
@@ -1441,7 +1442,7 @@ class Orchestrator:
                 self._graph.ainvoke(initial_state),
                 timeout=self._timeout_seconds,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             CHAT_ORCHESTRATION_FAILURES_TOTAL.labels(
                 stage="process_query",
                 error_type="TimeoutError",

@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import os
 import pickle
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any
 
 import mlflow
 import numpy as np
@@ -199,7 +199,7 @@ class FinancialAnomalyDetector:
     def __init__(
         self,
         n_estimators: int = 200,
-        max_samples: Union[str, int, float] = "auto",
+        max_samples: str | int | float = "auto",
         contamination: float = 0.05,
         max_features: float = 1.0,
         bootstrap: bool = False,
@@ -207,7 +207,7 @@ class FinancialAnomalyDetector:
         n_jobs: int = -1,
         z_threshold: float = 3.0,
         iqr_k: float = 1.5,
-        mlflow_experiment: Optional[str] = None,
+        mlflow_experiment: str | None = None,
     ) -> None:
         """
         Parameters
@@ -245,12 +245,12 @@ class FinancialAnomalyDetector:
         self.mlflow_experiment = mlflow_experiment
 
         # Fitted models / scalers (populated during fitting)
-        self._price_model: Optional[IsolationForest] = None
-        self._price_scaler: Optional[RobustScaler] = None
-        self._volume_model: Optional[IsolationForest] = None
-        self._volume_scaler: Optional[RobustScaler] = None
-        self._general_model: Optional[IsolationForest] = None
-        self._general_scaler: Optional[StandardScaler] = None
+        self._price_model: IsolationForest | None = None
+        self._price_scaler: RobustScaler | None = None
+        self._volume_model: IsolationForest | None = None
+        self._volume_scaler: RobustScaler | None = None
+        self._general_model: IsolationForest | None = None
+        self._general_scaler: StandardScaler | None = None
 
         # Thresholds (populated during calibration)
         self._price_threshold: float = -0.5
@@ -275,7 +275,7 @@ class FinancialAnomalyDetector:
     def detect_anomalies(
         self,
         data: pd.DataFrame,
-        features: Optional[List[str]] = None,
+        features: list[str] | None = None,
         fit: bool = True,
     ) -> pd.DataFrame:
         """Detect anomalies on arbitrary features using Isolation Forest.
@@ -494,7 +494,7 @@ class FinancialAnomalyDetector:
         returns: pd.DataFrame,
         lookback_window: int = 60,
         z_threshold: float = 2.5,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Detect anomalies in the correlation structure of returns.
 
         Uses rolling pairwise correlation matrices. Flags periods where
@@ -524,8 +524,8 @@ class FinancialAnomalyDetector:
             raise ValueError("Need at least 2 return series for correlation analysis.")
 
         # Compute rolling correlations
-        dates: List[Any] = []
-        corr_values: List[np.ndarray] = []
+        dates: list[Any] = []
+        corr_values: list[np.ndarray] = []
         columns = returns.columns.tolist()
 
         for i in range(lookback_window, len(returns) + 1):
@@ -560,7 +560,7 @@ class FinancialAnomalyDetector:
         anomalous_mask = max_zscores > z_threshold
 
         # Generate pair names
-        pair_names: List[str] = []
+        pair_names: list[str] = []
         idx_upper = np.triu_indices(len(columns), k=1)
         for i, j in zip(idx_upper[0], idx_upper[1]):
             pair_names.append(f"{columns[i]}_{columns[j]}")
@@ -574,7 +574,7 @@ class FinancialAnomalyDetector:
         anomalous_dates = [dates[i] for i in range(len(dates)) if anomalous_mask[i]]
 
         # Find most anomalous pairs
-        pairwise_max_dev: Dict[str, float] = {}
+        pairwise_max_dev: dict[str, float] = {}
         for col_idx, pname in enumerate(pair_names):
             pairwise_max_dev[pname] = float(np.max(np.abs(corr_zscores[col_idx, :])))
 
@@ -604,7 +604,7 @@ class FinancialAnomalyDetector:
     def calibrate_threshold(
         self,
         data: pd.DataFrame,
-        features: Optional[List[str]] = None,
+        features: list[str] | None = None,
         target_false_positive_rate: float = 0.02,
     ) -> float:
         """Calibrate the anomaly detection threshold to achieve a target FPR.
@@ -699,7 +699,7 @@ class FinancialAnomalyDetector:
         logger.info("Anomaly detector saved to %s", path)
 
     @classmethod
-    def load(cls, path: str) -> "FinancialAnomalyDetector":
+    def load(cls, path: str) -> FinancialAnomalyDetector:
         """Load a saved detector.
 
         Parameters

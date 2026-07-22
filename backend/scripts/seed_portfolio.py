@@ -12,13 +12,13 @@ Usage:
 """
 
 import asyncio
-import uuid
 import os
-from datetime import datetime, date
+import uuid
+from datetime import date, datetime
 from decimal import Decimal
 
-from dotenv import load_dotenv
 import asyncpg
+from dotenv import load_dotenv
 
 load_dotenv()
 
@@ -35,7 +35,7 @@ async def seed_realistic_portfolio():
         "DATABASE_URL",
         "postgresql://aifb_user:changeme_secure_password@localhost:5433/aifb_db"
     )
-    
+
     conn = await asyncpg.connect(db_url)
     log(f"Connected to: {db_url}")
 
@@ -54,7 +54,7 @@ async def seed_realistic_portfolio():
         existing_port = await conn.fetchrow(
             "SELECT id FROM portfolios WHERE user_id = $1 LIMIT 1", user_id
         )
-        
+
         if existing_port:
             portfolio_id = existing_port["id"]
             log(f"✓ Portfolio exists: {portfolio_id}")
@@ -190,7 +190,7 @@ async def seed_realistic_portfolio():
         for h in holdings_data:
             holding_id = uuid.uuid4()
             market_value = h["quantity"] * h["current_price"]
-            
+
             await conn.execute("""
                 INSERT INTO holdings
                     (id, portfolio_id, user_id, symbol, quantity, buy_price, 
@@ -219,7 +219,7 @@ async def seed_realistic_portfolio():
             """,
             portfolio_id
         )
-        
+
         await conn.execute(
             "UPDATE portfolios SET total_value = $1 WHERE id = $2",
             Decimal(str(total)), portfolio_id
@@ -289,9 +289,9 @@ async def seed_realistic_portfolio():
         # 8. Final summary
         h_count = await conn.fetchval("SELECT COUNT(*) FROM holdings WHERE user_id = $1", user_id)
         e_count = await conn.fetchval("SELECT COUNT(*) FROM expenses WHERE user_id = $1", user_id)
-        
+
         log(f"\n{'='*50}")
-        log(f"SEEDING COMPLETE")
+        log("SEEDING COMPLETE")
         log(f"{'='*50}")
         log(f"User ID          : {user_id}")
         log(f"Portfolio ID     : {portfolio_id}")

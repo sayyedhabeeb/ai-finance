@@ -15,7 +15,7 @@ import time
 from typing import Any
 
 from backend.rag.embeddings.embedder import EmbeddingService
-from backend.rag.models import RetrievalResult, RetrievalResponse
+from backend.rag.models import RetrievalResponse, RetrievalResult
 from backend.rag.personal_finance.pgvector_client import PersonalFinanceVectorStore
 
 logger = logging.getLogger(__name__)

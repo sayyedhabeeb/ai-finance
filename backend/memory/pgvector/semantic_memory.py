@@ -11,9 +11,9 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Optional
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
 
 import asyncpg
 
@@ -65,7 +65,7 @@ class MemoryEntry:
         }
 
     @classmethod
-    def from_row(cls, row: Record) -> "MemoryEntry":  # type: ignore[type-arg]
+    def from_row(cls, row: Record) -> MemoryEntry:  # type: ignore[type-arg]
         return cls(
             id=row["id"],
             user_id=row["user_id"],
@@ -221,9 +221,9 @@ class SemanticMemoryStore:
         user_id: str,
         content: str,
         memory_type: str = "general",
-        tags: Optional[list[str]] = None,
+        tags: list[str] | None = None,
         importance: float = 0.5,
-        metadata: Optional[dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> str:
         """Persist a new semantic memory.
 
@@ -243,7 +243,7 @@ class SemanticMemoryStore:
         memory_id = str(uuid.uuid4())
         tags = tags or []
         metadata = metadata or {}
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         embedding = await _generate_embedding(content)
 
@@ -406,7 +406,7 @@ class SemanticMemoryStore:
     async def get_memories(
         self,
         user_id: str,
-        memory_type: Optional[str] = None,
+        memory_type: str | None = None,
         limit: int = 50,
     ) -> list[MemoryEntry]:
         """List memories for a user, optionally filtered by type.

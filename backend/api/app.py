@@ -19,14 +19,15 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from backend.api.routes.query import router as query_router, legacy_router
-from backend.api.routes.portfolio import router as portfolio_router
-from backend.api.routes.risk import router as risk_router
-from backend.api.routes.memory import router as memory_router
-from backend.api.routes.health import router as health_router
-from backend.api.routes.expenses import router as expense_router
 from backend.api.routes.documents import router as documents_router
+from backend.api.routes.expenses import router as expense_router
 from backend.api.routes.goals import router as goals_router
+from backend.api.routes.health import router as health_router
+from backend.api.routes.memory import router as memory_router
+from backend.api.routes.portfolio import router as portfolio_router
+from backend.api.routes.query import legacy_router
+from backend.api.routes.query import router as query_router
+from backend.api.routes.risk import router as risk_router
 from backend.api.routes.session import router as session_router
 from backend.api.websockets.stream import router as ws_router
 from backend.config.settings import get_settings
@@ -161,7 +162,7 @@ async def lifespan(app: FastAPI):
         log_level=settings.log_level,
         log_file="logs/ai_financial_brain.log" if settings.app_env == "production" else None,
     )
-    
+
     logger.info("AI Financial Brain API starting up ...")
 
     # --- Fail fast if the JWT secret is still the placeholder default ---
@@ -227,11 +228,11 @@ async def lifespan(app: FastAPI):
 
         app.state.weaviate.is_ready()
         logger.info("Weaviate connection established")
-        
+
         # Initialize FinancialDocumentChunk collection
         try:
             from backend.rag.financial.weaviate_client import FinancialWeaviateClient
-            
+
             financial_client = FinancialWeaviateClient(weaviate_url=settings.weaviate_url)
             financial_client._client = app.state.weaviate
             financial_client.ensure_collections_exist()
@@ -242,7 +243,7 @@ async def lifespan(app: FastAPI):
                 exc,
                 exc_info=True,
             )
-        
+
     except Exception as exc:
         logger.warning("Weaviate not available - vector search disabled (%s)", exc, exc_info=True)
         app.state.weaviate = None

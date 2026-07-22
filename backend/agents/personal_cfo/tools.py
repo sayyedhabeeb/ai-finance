@@ -6,11 +6,9 @@ and insurance analysis, all with an India-specific focus.
 
 from __future__ import annotations
 
-import math
-from typing import Any, Optional
+from typing import Any
 
 from langchain_core.tools import tool
-
 
 # ============================================================
 # Budget Calculator

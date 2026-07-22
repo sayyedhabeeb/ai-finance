@@ -9,11 +9,9 @@ and anomaly detection using Isolation Forest.
 
 from __future__ import annotations
 
-import json
 import math
-from collections import defaultdict
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -27,13 +25,11 @@ from backend.agents.risk_analyst.tools import (
     stress_tester,
     var_calculator,
 )
-from backend.services.data_provider import DataProvider
 from backend.config.schemas import (
     AgentResult,
     AgentTask,
     AgentType,
     RiskLevel,
-    RiskMetrics,
 )
 
 logger = structlog.get_logger(__name__)
@@ -334,7 +330,7 @@ patterns with Z-score fallback.
         self,
         returns: list[float],
         portfolio_value: float = 1000000.0,
-        benchmark_returns: Optional[list[float]] = None,
+        benchmark_returns: list[float] | None = None,
         risk_free_rate: float = 0.07,
     ) -> dict[str, Any]:
         """Calculate a comprehensive set of risk metrics.
@@ -457,7 +453,7 @@ patterns with Z-score fallback.
         self,
         portfolio_value: float,
         holdings: dict[str, dict[str, float]],
-        custom_scenarios: Optional[list[dict[str, Any]]] = None,
+        custom_scenarios: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Run stress tests with India-specific scenarios.
 
@@ -546,8 +542,8 @@ patterns with Z-score fallback.
         returns: list[float],
         portfolio_value: float,
         holdings: dict[str, dict[str, float]],
-        returns_data: Optional[dict[str, list[float]]] = None,
-        benchmark_returns: Optional[list[float]] = None,
+        returns_data: dict[str, list[float]] | None = None,
+        benchmark_returns: list[float] | None = None,
     ) -> dict[str, Any]:
         """Generate a comprehensive risk report combining all tools.
 

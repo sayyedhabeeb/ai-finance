@@ -11,13 +11,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
 
-from backend.memory.redis.session_memory import RedisSessionMemory, ConversationContext
-from backend.memory.pgvector.semantic_memory import SemanticMemoryStore, MemoryEntry as SemanticMemoryEntry
+from backend.memory.episodic.episodic_memory import EpisodicMemoryStore
 from backend.memory.mem0.long_term_memory import Mem0LongTermMemory
-from backend.memory.episodic.episodic_memory import EpisodicMemoryStore, MemoryEntry as EpisodicMemoryEntry
+from backend.memory.pgvector.semantic_memory import SemanticMemoryStore
+from backend.memory.redis.session_memory import ConversationContext, RedisSessionMemory
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +45,8 @@ class MemoryManager:
         self,
         redis_url: str = "redis://localhost:6379/0",
         db_dsn: str = "postgresql://postgres:postgres@localhost:5432/ai_financial_brain",
-        mem0_api_key: Optional[str] = None,
-        mem0_config: Optional[dict[str, Any]] = None,
+        mem0_api_key: str | None = None,
+        mem0_config: dict[str, Any] | None = None,
         session_ttl: int = 86400,
         max_session_messages: int = 50,
     ) -> None:
@@ -350,7 +350,7 @@ class MemoryManager:
                     metadata={
                         "source": "interaction",
                         "event_type": event_type,
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "timestamp": datetime.now(UTC).isoformat(),
                     },
                 )
             except Exception as exc:
@@ -456,7 +456,7 @@ class MemoryManager:
         session_id: str,
         role: str,
         content: str,
-        metadata: Optional[dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         """Add a message to the current session (delegates to RedisSessionMemory)."""
         self.session.add_message(user_id, session_id, role, content, metadata)

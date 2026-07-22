@@ -11,8 +11,7 @@ Uses the Weaviate v4 Python client (``weaviate-client>=4.9``).
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import urlparse
 
 import weaviate
@@ -134,7 +133,7 @@ class MarketWeaviateClient:
             raise RuntimeError("Weaviate client is not connected. Call connect() first.")
         return self._client
 
-    def __enter__(self) -> "MarketWeaviateClient":
+    def __enter__(self) -> MarketWeaviateClient:
         self.connect()
         return self
 

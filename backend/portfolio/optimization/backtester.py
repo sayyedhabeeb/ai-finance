@@ -22,7 +22,7 @@ Typical usage::
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -62,10 +62,10 @@ class PortfolioBacktester:
         self,
         weights: dict[str, float],
         returns: pd.DataFrame,
-        benchmark: Optional[pd.Series] = None,
+        benchmark: pd.Series | None = None,
         name: str = "Portfolio",
-        start_date: Optional[str] = None,
-        end_date: Optional[str] = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
     ) -> dict[str, Any]:
         """Backtest a static-weight portfolio on historical returns.
 
@@ -193,7 +193,7 @@ class PortfolioBacktester:
         self,
         strategies: dict[str, dict[str, float]],
         returns: pd.DataFrame,
-        benchmark: Optional[pd.Series] = None,
+        benchmark: pd.Series | None = None,
     ) -> dict[str, Any]:
         """Compare multiple portfolio strategies on the same returns data.
 
@@ -352,7 +352,7 @@ class PortfolioBacktester:
         self,
         weights: dict[str, float],
         returns: pd.DataFrame,
-        sector_map: Optional[dict[str, str]] = None,
+        sector_map: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Attribute portfolio returns to individual assets and sectors.
 
@@ -644,7 +644,7 @@ class PortfolioBacktester:
         returns: pd.DataFrame,
         n_simulations: int = 10_000,
         n_days: int = 252,
-        confidence_levels: Optional[list[float]] = None,
+        confidence_levels: list[float] | None = None,
     ) -> dict[str, Any]:
         """Monte Carlo simulation of portfolio returns.
 

@@ -15,10 +15,9 @@ directly from the verified token.
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from backend.api.middleware.auth import get_current_user
@@ -34,16 +33,16 @@ router = APIRouter(prefix="/api/v1", tags=["memory"])
 
 class UserContext(BaseModel):
     user_id: str
-    preferences: Dict[str, Any]
-    risk_profile: Optional[str] = None
-    investment_horizon: Optional[str] = None
-    portfolio_summary: Optional[Dict[str, Any]] = None
-    recent_queries: List[Dict[str, str]] = Field(default_factory=list)
-    financial_goals: List[Dict[str, Any]] = Field(default_factory=list)
+    preferences: dict[str, Any]
+    risk_profile: str | None = None
+    investment_horizon: str | None = None
+    portfolio_summary: dict[str, Any] | None = None
+    recent_queries: list[dict[str, str]] = Field(default_factory=list)
+    financial_goals: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SetPreferencesRequest(BaseModel):
-    preferences: Dict[str, Any] = Field(
+    preferences: dict[str, Any] = Field(
         ...,
         description="Key-value preferences. Supports nested dicts.",
         example={
@@ -58,7 +57,7 @@ class SetPreferencesRequest(BaseModel):
 
 class SetPreferencesResponse(BaseModel):
     user_id: str
-    updated_keys: List[str]
+    updated_keys: list[str]
     message: str
 
 
@@ -66,15 +65,15 @@ class SessionHistoryItem(BaseModel):
     session_id: str
     query_id: str
     query: str
-    answer_summary: Optional[str] = None
-    agent_type: Optional[str] = None
+    answer_summary: str | None = None
+    agent_type: str | None = None
     created_at: str
-    latency_ms: Optional[float] = None
+    latency_ms: float | None = None
 
 
 class SessionHistoryResponse(BaseModel):
     user_id: str
-    sessions: List[SessionHistoryItem]
+    sessions: list[SessionHistoryItem]
     total_count: int
     has_more: bool
 
@@ -104,7 +103,7 @@ def _get_db(request: Request):
     return db
 
 
-def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+def _verify_ownership(current_user: dict[str, Any], requested_user_id: str) -> str:
     """Ensure the authenticated user only ever accesses their own memory/context."""
     authenticated_user_id = current_user["user_id"]
     if requested_user_id != authenticated_user_id:
@@ -127,7 +126,7 @@ def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> s
 async def get_user_context(
     user_id: str,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> UserContext:
     uid = _verify_ownership(current_user, user_id)
     redis = _get_redis(request)
@@ -142,7 +141,7 @@ async def get_user_context(
         "SELECT preference_key, preference_value FROM user_preferences WHERE user_id = $1",
         uid,
     )
-    preferences: Dict[str, Any] = {}
+    preferences: dict[str, Any] = {}
     for row in prefs_rows:
         preferences[row["preference_key"]] = row["preference_value"]
 
@@ -212,13 +211,13 @@ async def set_preferences(
     user_id: str,
     body: SetPreferencesRequest,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> SetPreferencesResponse:
     uid = _verify_ownership(current_user, user_id)
     redis = _get_redis(request)
     db = _get_db(request)
 
-    updated_keys: List[str] = []
+    updated_keys: list[str] = []
     for key, value in body.preferences.items():
         await db.execute(
             """
@@ -251,7 +250,7 @@ async def set_preferences(
 async def get_session_history(
     user_id: str,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     limit: int = 20,
     offset: int = 0,
 ) -> SessionHistoryResponse:
@@ -277,7 +276,7 @@ async def get_session_history(
     )
     total_count = int(total_row["cnt"]) if total_row else 0
 
-    items: List[SessionHistoryItem] = []
+    items: list[SessionHistoryItem] = []
     for r in rows:
         input_data = r.get("input_data")
         query_text = ""
@@ -329,7 +328,7 @@ async def clear_session(
     user_id: str,
     session_id: str,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> ClearSessionResponse:
     uid = _verify_ownership(current_user, user_id)
     db = _get_db(request)
@@ -357,7 +356,7 @@ async def clear_session(
 )
 async def get_recent_activity(
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     limit: int = 10,
 ) -> SessionHistoryResponse:
     """
@@ -379,7 +378,7 @@ async def get_recent_activity(
         limit,
     )
 
-    items: List[SessionHistoryItem] = []
+    items: list[SessionHistoryItem] = []
     for r in rows:
         input_data = r.get("input_data") or {}
         if isinstance(input_data, str):

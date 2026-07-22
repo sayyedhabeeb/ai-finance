@@ -9,15 +9,21 @@ still carry a user_id field for backward compatibility, but it's checked
 against the authenticated user and rejected with 403 if it doesn't match.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form, Query, status
-from typing import List, Dict, Any, Optional
 import logging
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+
+from backend.api.middleware.auth import get_current_user
+from backend.api.upload_validation import (
+    ALLOWED_DOCUMENT_CONTENT_TYPES,
+    ALLOWED_SPREADSHEET_CONTENT_TYPES,
+    validate_upload,
+)
+from backend.models.expense import ExpenseCreate
 from backend.observability.metrics import OCR_UPLOADS_TOTAL, UPLOADS_TOTAL
 from backend.services.expense_service import ExpenseService
-from backend.models.expense import Expense, ExpenseCreate
 from backend.services.financial_document_manager import FinancialDocumentManager
-from backend.api.middleware.auth import get_current_user
-from backend.api.upload_validation import validate_upload, ALLOWED_DOCUMENT_CONTENT_TYPES, ALLOWED_SPREADSHEET_CONTENT_TYPES
 
 router = APIRouter(prefix="/api/v1/expenses", tags=["expenses"])
 logger = logging.getLogger(__name__)
@@ -29,7 +35,7 @@ async def _get_expense_service(request: Request):
     return ExpenseService(db)
 
 
-def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+def _verify_ownership(current_user: dict[str, Any], requested_user_id: str) -> str:
     """Ensure the authenticated user only ever acts on their own data."""
     authenticated_user_id = current_user["user_id"]
     if requested_user_id != authenticated_user_id:
@@ -40,23 +46,23 @@ def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> s
     return authenticated_user_id
 
 
-@router.get("/", response_model=List[Dict[str, Any]])
+@router.get("/", response_model=list[dict[str, Any]])
 async def get_expenses(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: ExpenseService = Depends(_get_expense_service),
 ):
     return await service.get_expenses(current_user["user_id"])
 
 @router.get("/summary", summary="Get expense summary and insights")
 async def get_expense_summary(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: ExpenseService = Depends(_get_expense_service),
 ):
     return await service.get_expense_summary(current_user["user_id"])
 
 @router.get("/uploaded-bills", summary="List uploaded bill files")
 async def get_uploaded_bills(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: ExpenseService = Depends(_get_expense_service),
 ):
     return await service.get_uploaded_bills(current_user["user_id"])
@@ -64,7 +70,7 @@ async def get_uploaded_bills(
 @router.post("/", summary="Add a new expense manually")
 async def add_expense(
     expense: ExpenseCreate,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: ExpenseService = Depends(_get_expense_service),
 ):
     _verify_ownership(current_user, expense.user_id)
@@ -75,7 +81,7 @@ async def upload_bill(
     request: Request,
     file: UploadFile = File(...),
     user_id: str = Form(...),
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: ExpenseService = Depends(_get_expense_service),
 ):
     uid = _verify_ownership(current_user, user_id)
@@ -103,7 +109,7 @@ async def upload_bill_memory(
     request: Request,
     file: UploadFile = File(...),
     user_id: str = Form(...),
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: ExpenseService = Depends(_get_expense_service),
 ):
     """Compatibility alias for the persistent OCR bill upload."""
@@ -154,7 +160,7 @@ async def upload_csv(
     request: Request,
     file: UploadFile = File(...),
     user_id: str = Form(...),
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ):
     """Upload a bank statement CSV or Excel file and import all transactions."""
     uid = _verify_ownership(current_user, user_id)
@@ -201,9 +207,9 @@ async def upload_csv(
 @router.get("/history")
 async def get_expense_history(
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-    query: Optional[str] = None,
-    category: Optional[str] = None,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    query: str | None = None,
+    category: str | None = None,
     days_back: int = 90,
 ):
     """Search past expenses with optional keyword and category filtering."""
@@ -250,7 +256,7 @@ async def get_expense_history(
 @router.get("/spending-summary")
 async def get_spending_summary(
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     days_back: int = 30,
 ):
     """Get spending summary by category for the given number of days."""

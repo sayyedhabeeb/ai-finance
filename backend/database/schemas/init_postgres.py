@@ -426,7 +426,7 @@ async def init_database(connection):
         CREATE INDEX IF NOT EXISTS idx_monthly_summaries_user_month
         ON monthly_financial_summaries (user_id, summary_month DESC);
     """)
-    
+
     # Try to enable pgvector for semantic search (optional, graceful fallback)
     try:
         await connection.execute("CREATE EXTENSION IF NOT EXISTS vector;")

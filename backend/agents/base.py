@@ -16,18 +16,17 @@ Every agent inherits from :class:`BaseAgent`, which provides:
 from __future__ import annotations
 
 import abc
-import functools
 import json
 import os
 import re
 import time
 import traceback
-from datetime import datetime
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 import structlog
-from langchain_groq import ChatGroq
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_groq import ChatGroq
 from tenacity import (
     retry,
     retry_if_exception_type,
@@ -40,12 +39,12 @@ if TYPE_CHECKING:
 else:
     BaseChatModel = Any  # type: ignore[assignment,misc]
 
-from backend.config.settings import get_settings
 from backend.config.schemas import (
     AgentResult,
     AgentTask,
     AgentType,
 )
+from backend.config.settings import get_settings
 from backend.observability.metrics import AGENT_EXECUTION_SECONDS, AGENT_EXECUTIONS_TOTAL
 from backend.services.llm_service import generate_response
 
@@ -90,8 +89,8 @@ class BaseAgent(abc.ABC):
     def __init__(
         self,
         *,
-        groq_api_key: Optional[str] = None,
-        groq_model: Optional[str] = None,
+        groq_api_key: str | None = None,
+        groq_model: str | None = None,
         groq_temperature: float = 0.1,
         provider: str = "groq",
         verbose: bool = False,
@@ -116,12 +115,12 @@ class BaseAgent(abc.ABC):
         """
         settings = get_settings()
         selected_provider = str(os.getenv("LLM_PROVIDER") or settings.llm_provider or provider or "groq").lower().strip()
-        self._groq_api_key: Optional[str] = groq_api_key or os.getenv("GROQ_API_KEY") or settings.groq_api_key
+        self._groq_api_key: str | None = groq_api_key or os.getenv("GROQ_API_KEY") or settings.groq_api_key
         self._llm_model: str = groq_model or os.getenv("GROQ_MODEL") or settings.groq_model
         self._groq_temperature: float = groq_temperature
         self._provider: str = selected_provider
         self._verbose: bool = verbose
-        self._llm: Optional[BaseChatModel] = None
+        self._llm: BaseChatModel | None = None
         self._execution_count: int = 0
         self._total_execution_time_ms: float = 0.0
         self._error_count: int = 0
@@ -259,7 +258,7 @@ class BaseAgent(abc.ABC):
         # Extract system and human messages for generate_response
         system_msg = next((m.content for m in messages if isinstance(m, SystemMessage)), "You are a financial AI assistant.")
         human_msg = next((m.content for m in messages if isinstance(m, HumanMessage)), "")
-        
+
         args = (human_msg, system_msg) if isinstance(system_msg, str) else (human_msg, "")
 
         @self._retry(max_attempts=3, retry_types=(Exception,))
@@ -292,12 +291,13 @@ class BaseAgent(abc.ABC):
         # Extract system and human messages for generate_response
         system_msg = next((m.content for m in messages if isinstance(m, SystemMessage)), "You are a financial AI assistant.")
         human_msg = next((m.content for m in messages if isinstance(m, HumanMessage)), "")
-        
+
         args = (human_msg, system_msg) if isinstance(system_msg, str) else (human_msg, "")
 
         @self._retry(max_attempts=3, retry_types=(Exception,))
         async def _invoke() -> Any:
             from langchain_core.messages import AIMessage
+
             # generate_response is sync, so run in threadpool for async compatibility
             from starlette.concurrency import run_in_threadpool
             content = await run_in_threadpool(generate_response, *args)
@@ -397,7 +397,7 @@ class BaseAgent(abc.ABC):
         task: AgentTask,
         output: str,
         confidence: float = 0.8,
-        metadata: Optional[dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> AgentResult:
         """Build a successful :class:`AgentResult`.
 

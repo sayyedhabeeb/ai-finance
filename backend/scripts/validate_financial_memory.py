@@ -3,9 +3,6 @@
 import asyncio
 import logging
 import sys
-from datetime import datetime
-from io import BytesIO
-from pathlib import Path
 from uuid import uuid4
 
 # Configure logging
@@ -178,8 +175,8 @@ async def main():
         # Test 5: Query Router Memory Detection
         logger.info("\n[TEST 5] Query Router Memory Detection")
         try:
-            from backend.services.query_router import QueryRouter
             from backend.config.schemas import QueryType
+            from backend.services.query_router import QueryRouter
 
             router = QueryRouter()
 

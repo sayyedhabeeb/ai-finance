@@ -5,9 +5,9 @@ Bridges portfolio, expenses, and risk data into personalized CFO recommendations
 """
 
 import logging
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Dict, List, Any, Optional
-from datetime import datetime, date
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -18,23 +18,23 @@ class PersonalCFOIntegration:
     def __init__(self, db):
         self.db = db
 
-    async def get_personalized_cfo_context(self, user_id: str) -> Dict[str, Any]:
+    async def get_personalized_cfo_context(self, user_id: str) -> dict[str, Any]:
         """
         Gather comprehensive financial context for CFO recommendations.
         Returns: structured data for RAG and agent synthesis.
         """
         # Get portfolio analytics
         portfolio_analytics = await self._get_portfolio_analytics(user_id)
-        
+
         # Get risk analysis
         portfolio_risk = await self._get_portfolio_risk(user_id)
-        
+
         # Get expense summary
         expense_summary = await self._get_expense_summary(user_id)
-        
+
         # Get income estimate (if available)
         user_income = await self._estimate_user_income(user_id)
-        
+
         # Generate personalized insights
         insights = self._generate_cfo_insights(
             portfolio_analytics,
@@ -52,19 +52,19 @@ class PersonalCFOIntegration:
             "timestamp": datetime.utcnow().isoformat(),
         }
 
-    async def _get_portfolio_analytics(self, user_id: str) -> Dict[str, Any]:
+    async def _get_portfolio_analytics(self, user_id: str) -> dict[str, Any]:
         """Get portfolio analytics for CFO context."""
         from backend.services.analytics.portfolio_analytics import PortfolioAnalytics
         analytics = PortfolioAnalytics(self.db)
         return await analytics.calculate_comprehensive_analytics(user_id)
 
-    async def _get_portfolio_risk(self, user_id: str) -> Dict[str, Any]:
+    async def _get_portfolio_risk(self, user_id: str) -> dict[str, Any]:
         """Get risk analysis for CFO context."""
         from backend.services.risk.risk_analyzer import RiskAnalyzer
         risk_analyzer = RiskAnalyzer(self.db)
         return await risk_analyzer.analyze_portfolio_risk(user_id)
 
-    async def _get_expense_summary(self, user_id: str) -> Dict[str, Any]:
+    async def _get_expense_summary(self, user_id: str) -> dict[str, Any]:
         """Get expense summary for budget recommendations."""
         rows = await self.db.fetch_all(
             """
@@ -75,7 +75,7 @@ class PersonalCFOIntegration:
             """,
             user_id
         )
-        
+
         if not rows:
             return {
                 "total_monthly_est": 0.0,
@@ -85,7 +85,7 @@ class PersonalCFOIntegration:
             }
 
         expenses = [dict(r) for r in rows]
-        
+
         # Calculate monthly estimate
         total_monthly = Decimal("0.00")
         by_category = {}
@@ -136,7 +136,7 @@ class PersonalCFOIntegration:
             "expense_count": len(expenses),
         }
 
-    async def _estimate_user_income(self, user_id: str) -> Optional[Dict[str, Any]]:
+    async def _estimate_user_income(self, user_id: str) -> dict[str, Any] | None:
         """
         Read annual income from user preferences when explicitly provided.
         """
@@ -165,11 +165,11 @@ class PersonalCFOIntegration:
 
     def _generate_cfo_insights(
         self,
-        portfolio: Dict[str, Any],
-        risk: Dict[str, Any],
-        expenses: Dict[str, Any],
-        income: Optional[Dict[str, Any]]
-    ) -> List[str]:
+        portfolio: dict[str, Any],
+        risk: dict[str, Any],
+        expenses: dict[str, Any],
+        income: dict[str, Any] | None
+    ) -> list[str]:
         """Generate personalized CFO insights."""
         insights = []
 
@@ -245,7 +245,7 @@ class PersonalCFOIntegration:
         Generate a personalized CFO recommendation based on user's financial context.
         """
         context = await self.get_personalized_cfo_context(user_id)
-        
+
         # Format context for LLM
         portfolio_summary = context.get("portfolio", {}).get("valuation", {})
         risk_summary = context.get("risk", {})

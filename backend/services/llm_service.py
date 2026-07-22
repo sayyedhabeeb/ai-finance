@@ -1,7 +1,9 @@
 import logging
 import os
 import time
+
 from groq import Groq
+
 from backend.config.settings import get_settings
 from backend.observability.metrics import (
     LLM_LATENCY_SECONDS,
@@ -17,7 +19,7 @@ def _get_groq_client() -> Groq:
     api_key = settings.groq_api_key or os.getenv("GROQ_API_KEY")
     if not api_key:
         logger.error("GROQ_API_KEY is missing or not loaded from environment")
-    
+
     return Groq(api_key=api_key)
 
 
@@ -63,7 +65,7 @@ def generate_response(user_query: str, system_prompt: str = "You are a financial
 
     max_retries = 2
     retry_delay = 1.0  # seconds
-    
+
     for attempt in range(max_retries + 1):
         try:
             logger.debug(
@@ -72,15 +74,15 @@ def generate_response(user_query: str, system_prompt: str = "You are a financial
                 model,
                 len(user_query),
             )
-            
+
             # Dynamic initialization to ensure latest env var is used
             client = _get_groq_client()
-            
+
             # Limit prompt based on context
             max_input_chars = 8000
             truncated_query = user_query[-max_input_chars:] if len(user_query) > max_input_chars else user_query
             truncated_system = system_prompt[-2000:] if len(system_prompt) > 2000 else system_prompt
-            
+
             chat_completion = client.chat.completions.create(
                 messages=[
                     {"role": "system", "content": truncated_system},
@@ -106,7 +108,7 @@ def generate_response(user_query: str, system_prompt: str = "You are a financial
                     status="failure",
                 ).observe(time.perf_counter() - overall_start)
                 return _fallback_response(user_query, "Groq returned no response choices.")
-            
+
             content = chat_completion.choices[0].message.content
             if not content:
                 logger.warning("llm_service.groq_content_empty")
@@ -136,7 +138,7 @@ def generate_response(user_query: str, system_prompt: str = "You are a financial
                             model=model,
                             token_type=token_type,
                         ).inc(float(value))
-            
+
             LLM_LATENCY_SECONDS.labels(
                 provider=provider,
                 model=model,
@@ -147,11 +149,11 @@ def generate_response(user_query: str, system_prompt: str = "You are a financial
                 len(content),
             )
             return str(content).strip()
-            
+
         except Exception as exc:
             error_msg = str(exc)
             error_type = type(exc).__name__
-            
+
             # Check for rate limit (429) - retry with backoff
             if "429" in error_msg or "rate_limit" in error_msg.lower():
                 if attempt < max_retries:
@@ -179,7 +181,7 @@ def generate_response(user_query: str, system_prompt: str = "You are a financial
                         status="failure",
                     ).observe(time.perf_counter() - overall_start)
                     return _fallback_response(user_query, "Groq API rate limit exceeded after retries.")
-            
+
             # Check for timeout
             elif "timeout" in error_msg.lower() or "timed out" in error_msg.lower():
                 logger.error("llm_service.timeout attempt=%s error=%s", attempt + 1, error_msg)
@@ -194,7 +196,7 @@ def generate_response(user_query: str, system_prompt: str = "You are a financial
                     status="failure",
                 ).observe(time.perf_counter() - overall_start)
                 return _fallback_response(user_query, "Groq API request timed out.")
-            
+
             # Other errors - log and fail
             else:
                 logger.exception(

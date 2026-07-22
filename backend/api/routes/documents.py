@@ -10,29 +10,41 @@ is attempted.
 """
 
 import logging
-from typing import Any, Dict, List
+from datetime import UTC
+from typing import Any
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile, HTTPException, Request, Body, Path, status
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    File,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 
+from backend.api.middleware.auth import get_current_user
+from backend.api.upload_validation import ALLOWED_DOCUMENT_CONTENT_TYPES, validate_upload
 from backend.database.connection import get_db
 from backend.observability.metrics import OCR_UPLOADS_TOTAL, UPLOADS_TOTAL
 from backend.services.document_storage import DocumentStorageService
 from backend.services.financial_document_manager import FinancialDocumentManager
-from backend.api.middleware.auth import get_current_user
-from backend.api.upload_validation import validate_upload, ALLOWED_DOCUMENT_CONTENT_TYPES
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
 
 
-@router.post("/upload", response_model=Dict[str, Any])
+@router.post("/upload", response_model=dict[str, Any])
 async def upload_document(
     request: Request,
     file: UploadFile = File(...),
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     db=Depends(get_db),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Upload a financial document (bill, receipt, CSV, etc.).
 
@@ -109,12 +121,12 @@ async def upload_document(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@router.get("/list", response_model=List[Dict[str, Any]])
+@router.get("/list", response_model=list[dict[str, Any]])
 async def list_documents(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     document_type: str = Query(None, description="Filter by document type (bill, invoice, expense_sheet, etc.)"),
     db=Depends(get_db),
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """List all uploaded financial documents for a user."""
     user_id = current_user["user_id"]
 
@@ -157,15 +169,15 @@ async def list_documents(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@router.get("/search", response_model=List[Dict[str, Any]])
+@router.get("/search", response_model=list[dict[str, Any]])
 async def search_documents(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     q: str = Query(..., description="Search query (e.g., 'Apollo Pharmacy', 'medicine', 'April')"),
     merchant: str = Query(None, description="Filter by merchant name"),
     category: str = Query(None, description="Filter by category (medical, groceries, etc.)"),
     limit: int = Query(5, ge=1, le=50),
     db=Depends(get_db),
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Search financial document chunks with semantic matching."""
     user_id = current_user["user_id"]
 
@@ -198,20 +210,20 @@ async def search_documents(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@router.get("/history", response_model=Dict[str, Any])
+@router.get("/history", response_model=dict[str, Any])
 async def get_document_history(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     document_type: str = Query(None, description="Filter by type"),
     days: int = Query(30, ge=1, le=365, description="Days of history to retrieve"),
     db=Depends(get_db),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Get aggregated document history and statistics for a user."""
     user_id = current_user["user_id"]
 
     try:
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
-        cutoff_date = datetime.now(timezone.utc) - timedelta(days=days)
+        cutoff_date = datetime.now(UTC) - timedelta(days=days)
 
         sql = """
             SELECT
@@ -268,11 +280,11 @@ async def get_document_history(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@router.get("/merchants", response_model=List[str])
+@router.get("/merchants", response_model=list[str])
 async def get_merchants(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     db=Depends(get_db),
-) -> List[str]:
+) -> list[str]:
     """Get list of unique merchants from all uploaded documents."""
     user_id = current_user["user_id"]
 
@@ -298,11 +310,11 @@ async def get_merchants(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@router.get("/categories", response_model=List[str])
+@router.get("/categories", response_model=list[str])
 async def get_categories(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     db=Depends(get_db),
-) -> List[str]:
+) -> list[str]:
     """Get list of unique expense categories from all uploaded documents."""
     user_id = current_user["user_id"]
 
@@ -331,7 +343,7 @@ async def get_categories(
 @router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(
     file_id: str = Path(..., description="Unique file ID of the uploaded document"),
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     db=Depends(get_db),
 ) -> None:
     """Delete an uploaded financial document and its associated semantic chunks."""
@@ -361,13 +373,13 @@ async def delete_document(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@router.patch("/{file_id}", response_model=Dict[str, Any])
+@router.patch("/{file_id}", response_model=dict[str, Any])
 async def update_document(
     file_id: str = Path(..., description="Unique file ID of the uploaded document"),
-    current_user: Dict[str, Any] = Depends(get_current_user),
-    extracted_data: Dict[str, Any] | None = Body(None, description="Corrected or updated extracted metadata"),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    extracted_data: dict[str, Any] | None = Body(None, description="Corrected or updated extracted metadata"),
     db=Depends(get_db),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Update extracted metadata for an uploaded financial document."""
     user_id = current_user["user_id"]
 

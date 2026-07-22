@@ -1,5 +1,7 @@
 import asyncio
+
 import asyncpg
+
 
 async def check_tables(dbname):
     print(f"\nChecking tables in {dbname}:")

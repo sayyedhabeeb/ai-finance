@@ -22,7 +22,8 @@ import logging
 import os
 import pickle
 import warnings
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from collections.abc import Sequence
+from typing import Any
 
 import mlflow
 import numpy as np
@@ -55,7 +56,7 @@ def _validate_returns(returns: pd.Series, name: str = "returns") -> pd.Series:
     return returns
 
 
-def _scale_returns(returns: pd.Series) -> Tuple[pd.Series, float]:
+def _scale_returns(returns: pd.Series) -> tuple[pd.Series, float]:
     """Scale returns by 100 for numerical stability in arch."""
     scale = 100.0
     return returns * scale, scale
@@ -89,7 +90,7 @@ class GARCHRiskModeler:
         p: int = 1,
         q: int = 1,
         mean: str = "AR",
-        lags: Optional[int] = None,
+        lags: int | None = None,
         vol: str = "Garch",
         dist: str = "normal",
         rescale: bool = True,
@@ -120,9 +121,9 @@ class GARCHRiskModeler:
         self.dist = dist
         self.rescale = rescale
 
-        self._last_result: Optional[Any] = None
+        self._last_result: Any | None = None
         self._last_scale: float = 100.0
-        self._last_returns_name: Optional[str] = None
+        self._last_returns_name: str | None = None
 
     # ------------------------------------------------------------------
     # Model Fitting
@@ -134,8 +135,8 @@ class GARCHRiskModeler:
         model_type: str = "GARCH",
         update_freq: int = 5,
         show_warning: bool = True,
-        mlflow_experiment: Optional[str] = None,
-        mlflow_run_name: Optional[str] = None,
+        mlflow_experiment: str | None = None,
+        mlflow_run_name: str | None = None,
     ) -> Any:
         """Fit a GARCH-family model to asset returns.
 
@@ -302,7 +303,7 @@ class GARCHRiskModeler:
         model_type: str = "GARCH",
         re_fit: bool = True,
         position_size: float = 1.0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Calculate Value-at-Risk.
 
         Parameters
@@ -334,7 +335,7 @@ class GARCHRiskModeler:
         returns = _validate_returns(returns, "returns")
         confidence_levels = list(confidence_levels)
 
-        result_var: Dict[str, Any] = {
+        result_var: dict[str, Any] = {
             "method": method,
             "confidence_levels": confidence_levels,
             "var": {},
@@ -428,7 +429,7 @@ class GARCHRiskModeler:
         confidence_levels: Sequence[float] = (0.95, 0.99),
         method: str = "historical",
         **var_kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Calculate Conditional VaR (Expected Shortfall).
 
         Parameters
@@ -455,7 +456,7 @@ class GARCHRiskModeler:
         returns = _validate_returns(returns, "returns")
         confidence_levels = list(confidence_levels)
 
-        result_cvar: Dict[str, Any] = {
+        result_cvar: dict[str, Any] = {
             "method": method,
             "confidence_levels": confidence_levels,
             "cvar": {},
@@ -518,7 +519,7 @@ class GARCHRiskModeler:
     # Conditional Risk Metrics
     # ------------------------------------------------------------------
 
-    def conditional_risk_metrics(self, returns: pd.Series) -> Dict[str, Any]:
+    def conditional_risk_metrics(self, returns: pd.Series) -> dict[str, Any]:
         """Compute comprehensive risk metrics based on fitted GARCH model.
 
         Parameters
@@ -605,7 +606,7 @@ class GARCHRiskModeler:
 
     def model_diagnostics(
         self, returns: pd.Series, model_type: str = "GARCH", re_fit: bool = True
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Run model diagnostics on the fitted GARCH model.
 
         Parameters
@@ -765,7 +766,7 @@ class GARCHRiskModeler:
         """
         returns = _validate_returns(returns, "returns")
 
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         start = 0
         while start + window_size <= len(returns):
             end = start + window_size
@@ -778,7 +779,7 @@ class GARCHRiskModeler:
                     show_warning=False,
                 )
 
-                row: Dict[str, Any] = {
+                row: dict[str, Any] = {
                     "window_end_date": window_returns.index[-1],
                     "aic": float(result.aic),
                     "bic": float(result.bic),
@@ -835,7 +836,7 @@ class GARCHRiskModeler:
         logger.info("GARCH modeler saved to %s", path)
 
     @classmethod
-    def load(cls, path: str) -> "GARCHRiskModeler":
+    def load(cls, path: str) -> GARCHRiskModeler:
         """Load a saved modeler state.
 
         Parameters

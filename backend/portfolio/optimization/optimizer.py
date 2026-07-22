@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import warnings
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -88,7 +88,7 @@ class PortfolioOptimizer:
         self,
         weights: dict[str, float],
         returns: pd.DataFrame,
-        expected_returns_vec: Optional[pd.Series] = None,
+        expected_returns_vec: pd.Series | None = None,
     ) -> dict[str, float]:
         """Compute portfolio performance metrics.
 
@@ -173,11 +173,11 @@ class PortfolioOptimizer:
         self,
         returns: pd.DataFrame,
         method: str = "max_sharpe",
-        risk_free_rate: Optional[float] = None,
-        sector_limits: Optional[dict[str, float]] = None,
-        sector_map: Optional[dict[str, str]] = None,
-        max_weight: Optional[float] = None,
-        min_weight: Optional[float] = None,
+        risk_free_rate: float | None = None,
+        sector_limits: dict[str, float] | None = None,
+        sector_map: dict[str, str] | None = None,
+        max_weight: float | None = None,
+        min_weight: float | None = None,
     ) -> dict[str, Any]:
         """Mean-Variance (Markowitz) portfolio optimisation.
 
@@ -210,8 +210,6 @@ class PortfolioOptimizer:
             }``
         """
         from pypfopt import (
-            CLA,
-            BlackLittermanModel,
             EfficientFrontier,
             expected_returns,
             risk_models,
@@ -279,14 +277,14 @@ class PortfolioOptimizer:
         returns: pd.DataFrame,
         market_caps: pd.Series,
         views: dict[str, float],
-        view_confidences: Optional[dict[str, float]] = None,
-        risk_free_rate: Optional[float] = None,
+        view_confidences: dict[str, float] | None = None,
+        risk_free_rate: float | None = None,
         tau: float = 0.05,
-        delta: Optional[float] = None,
-        sector_limits: Optional[dict[str, float]] = None,
-        sector_map: Optional[dict[str, str]] = None,
-        max_weight: Optional[float] = None,
-        min_weight: Optional[float] = None,
+        delta: float | None = None,
+        sector_limits: dict[str, float] | None = None,
+        sector_map: dict[str, str] | None = None,
+        max_weight: float | None = None,
+        min_weight: float | None = None,
     ) -> dict[str, Any]:
         """Black-Litterman portfolio optimisation.
 
@@ -328,7 +326,6 @@ class PortfolioOptimizer:
         from pypfopt import (
             BlackLittermanModel,
             EfficientFrontier,
-            expected_returns,
             risk_models,
         )
 
@@ -432,11 +429,11 @@ class PortfolioOptimizer:
     def optimize_risk_parity(
         self,
         returns: pd.DataFrame,
-        risk_free_rate: Optional[float] = None,
+        risk_free_rate: float | None = None,
         objective: str = "sharpe",
-        sector_limits: Optional[dict[str, float]] = None,
-        sector_map: Optional[dict[str, str]] = None,
-        max_weight: Optional[float] = None,
+        sector_limits: dict[str, float] | None = None,
+        sector_map: dict[str, str] | None = None,
+        max_weight: float | None = None,
     ) -> dict[str, Any]:
         """Risk Parity / Equal Risk Contribution optimisation.
 
@@ -536,7 +533,7 @@ class PortfolioOptimizer:
         self,
         returns: pd.DataFrame,
         linkage_method: str = "single",
-        max_weight: Optional[float] = None,
+        max_weight: float | None = None,
     ) -> dict[str, Any]:
         """Hierarchical Risk Parity optimisation.
 
@@ -637,10 +634,10 @@ class PortfolioOptimizer:
     def compare_strategies(
         self,
         returns: pd.DataFrame,
-        market_caps: Optional[pd.Series] = None,
-        views: Optional[dict[str, float]] = None,
-        sector_limits: Optional[dict[str, float]] = None,
-        sector_map: Optional[dict[str, str]] = None,
+        market_caps: pd.Series | None = None,
+        views: dict[str, float] | None = None,
+        sector_limits: dict[str, float] | None = None,
+        sector_map: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Run all strategies and return a comparison.
 

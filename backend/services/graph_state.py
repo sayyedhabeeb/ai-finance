@@ -7,8 +7,7 @@ their outputs are merged correctly instead of last-write-wins.
 from __future__ import annotations
 
 import operator
-from typing import Annotated, Any, Optional, TypedDict
-
+from typing import Annotated, Any, TypedDict
 
 # ────────────────────────────────────────────────────────────────
 # Custom reducers
@@ -81,7 +80,7 @@ class GraphState(TypedDict, total=False):
     agent_results: Annotated[dict[str, Any], _merge_dicts]
 
     # ── Critic Loop ───────────────────────────────────────────
-    critic_result: Optional[dict[str, Any]]
+    critic_result: dict[str, Any] | None
     revision_count: int
     max_revisions: int
 
@@ -92,7 +91,7 @@ class GraphState(TypedDict, total=False):
     recommendations: Annotated[list[str], _extend_unique]
 
     # ── Error Handling ────────────────────────────────────────
-    error: Optional[str]
+    error: str | None
 
     # ── Miscellaneous ─────────────────────────────────────────
     metadata: Annotated[dict[str, Any], _merge_metadata]

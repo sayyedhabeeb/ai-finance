@@ -6,13 +6,13 @@ Chi-Square test for categorical features, and prediction drift monitoring.
 Triggers alerts when drift exceeds configured thresholds.
 """
 
-import logging
 import asyncio
+import logging
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 import numpy as np
 
@@ -71,24 +71,24 @@ class DriftResult:
     feature_name: str
     method: DriftMethod
     statistic: float
-    p_value: Optional[float] = None
+    p_value: float | None = None
     severity: DriftSeverity = DriftSeverity.NONE
     threshold_used: float = 0.0
-    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-    details: Dict[str, Any] = field(default_factory=dict)
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    details: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class DriftReport:
     """Aggregate drift report across all features."""
     model_name: str
-    checked_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    checked_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     overall_severity: DriftSeverity = DriftSeverity.NONE
-    feature_results: List[DriftResult] = field(default_factory=list)
-    alerts: List[str] = field(default_factory=list)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    feature_results: list[DriftResult] = field(default_factory=list)
+    alerts: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "model_name": self.model_name,
             "checked_at": self.checked_at,
@@ -145,7 +145,7 @@ class DriftDetector:
         self,
         psi_threshold: float | None = None,
         ks_p_threshold: float | None = None,
-        alert_callback: Optional[Any] = None,
+        alert_callback: Any | None = None,
     ):
         settings = get_settings()
         self.psi_threshold = (
@@ -159,7 +159,7 @@ class DriftDetector:
             else float(getattr(settings, "drift_ks_p_threshold", 0.05))
         )
         self._alert_callback = alert_callback
-        self._drift_history: List[DriftReport] = []
+        self._drift_history: list[DriftReport] = []
 
     # ------------------------------------------------------------------
     # PSI (Population Stability Index)
@@ -456,9 +456,9 @@ class DriftDetector:
         model_name: str,
         reference_data: Any,
         current_data: Any,
-        numeric_features: Optional[List[str]] = None,
-        prediction_column: Optional[str] = None,
-        methods: Optional[List[DriftMethod]] = None,
+        numeric_features: list[str] | None = None,
+        prediction_column: str | None = None,
+        methods: list[DriftMethod] | None = None,
     ) -> DriftReport:
         """
         Run a comprehensive drift check across all specified features.
@@ -622,7 +622,7 @@ class DriftDetector:
             self.monitor_loop(data_provider, interval_seconds=interval_seconds)
         )
 
-    def get_drift_history(self, model_name: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_drift_history(self, model_name: str | None = None) -> list[dict[str, Any]]:
         """Return stored drift reports, optionally filtered by model name."""
         reports = self._drift_history
         if model_name:
@@ -634,7 +634,7 @@ class DriftDetector:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _to_dict_of_arrays(data: Any) -> Dict[str, np.ndarray]:
+    def _to_dict_of_arrays(data: Any) -> dict[str, np.ndarray]:
         """
         Convert various data formats to a dict of numpy arrays.
         Accepts: dict of lists, dict of arrays, list of dicts, or pandas DataFrame.

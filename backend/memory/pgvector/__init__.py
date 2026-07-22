@@ -7,8 +7,8 @@ of semantically-duplicate entries.
 """
 
 from backend.memory.pgvector.semantic_memory import (
-    SemanticMemoryStore,
     MemoryEntry,
+    SemanticMemoryStore,
     _generate_embedding,
 )
 

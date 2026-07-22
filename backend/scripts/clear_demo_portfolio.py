@@ -11,9 +11,9 @@ Usage:
 
 import asyncio
 import os
-from dotenv import load_dotenv
+
 import asyncpg
-from decimal import Decimal
+from dotenv import load_dotenv
 
 load_dotenv()
 
@@ -26,7 +26,7 @@ DEMO_USER_ID = "usr_demo_001"
 
 async def clear_demo_portfolio():
     conn = await asyncpg.connect(DB_URL)
-    print(f"[CLEAN] Connected to database")
+    print("[CLEAN] Connected to database")
 
     try:
         # Delete transactions
@@ -45,7 +45,7 @@ async def clear_demo_portfolio():
         res = await conn.execute("UPDATE portfolios SET total_value = 0 WHERE user_id = $1", DEMO_USER_ID)
         print(f"[CLEAN] Reset portfolio total value: {res}")
 
-        print(f"[CLEAN] DONE - Portfolio is now completely empty.")
+        print("[CLEAN] DONE - Portfolio is now completely empty.")
 
     finally:
         await conn.close()

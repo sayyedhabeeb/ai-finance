@@ -20,10 +20,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import date, timedelta
-from typing import Any, Optional
-
-import numpy as np
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -169,9 +166,9 @@ class PortfolioRebalancer:
         current_weights: dict[str, float],
         target_weights: dict[str, float],
         total_value: float,
-        prices: Optional[dict[str, float]] = None,
-        holdings_days: Optional[dict[str, int]] = None,
-        sector_map: Optional[dict[str, str]] = None,
+        prices: dict[str, float] | None = None,
+        holdings_days: dict[str, int] | None = None,
+        sector_map: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Generate a list of trades to rebalance the portfolio.
 
@@ -333,8 +330,8 @@ class PortfolioRebalancer:
         current_weights: dict[str, float],
         target_weights: dict[str, float],
         max_turnover: float = 0.20,
-        prices: Optional[dict[str, float]] = None,
-        holdings_days: Optional[dict[str, int]] = None,
+        prices: dict[str, float] | None = None,
+        holdings_days: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """Find the minimum set of trades to get closest to target weights.
 

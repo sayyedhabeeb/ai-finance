@@ -1,14 +1,14 @@
-import logging
-import uuid
-import json
-import re
 import hashlib
+import logging
+import re
 import time
-from typing import List, Dict, Any, Optional
+import uuid
+from datetime import date
 from decimal import Decimal
-from datetime import datetime, date
+from typing import Any
+
+from backend.models.expense import ExpenseCreate
 from backend.observability.metrics import OCR_FAILURES_TOTAL, WEAVIATE_QUERY_LATENCY_SECONDS
-from backend.models.expense import Expense, ExpenseCreate
 from backend.services.document_storage import DocumentStorageService
 
 logger = logging.getLogger(__name__)
@@ -39,19 +39,19 @@ class ExpenseService:
                 id, user_id, merchant, amount, category, frequency, due_date, recurring_flag, status, raw_data, created_at, updated_at
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
             """,
-            expense_id, expense.user_id, expense.merchant, expense.amount, expense.category, 
+            expense_id, expense.user_id, expense.merchant, expense.amount, expense.category,
             expense.frequency, expense.due_date, expense.recurring_flag, expense.status, expense.raw_data
         )
         return str(expense_id)
 
-    async def get_expenses(self, user_id: str) -> List[Dict[str, Any]]:
+    async def get_expenses(self, user_id: str) -> list[dict[str, Any]]:
         rows = await self.db.fetch_all(
             "SELECT * FROM expenses WHERE user_id = $1 ORDER BY due_date ASC",
             user_id
         )
         return [dict(row) for row in rows]
 
-    async def get_uploaded_bills(self, user_id: str) -> List[Dict[str, Any]]:
+    async def get_uploaded_bills(self, user_id: str) -> list[dict[str, Any]]:
         """Return uploaded bill/document metadata plus legacy expense uploads."""
         documents = []
 
@@ -116,10 +116,10 @@ class ExpenseService:
 
         return documents
 
-    async def get_expense_summary(self, user_id: str) -> Dict[str, Any]:
+    async def get_expense_summary(self, user_id: str) -> dict[str, Any]:
         """Get expense summary: monthly, by category, recurring vs one-time."""
         expenses = await self.get_expenses(user_id)
-        
+
         if not expenses:
             return {
                 "total_monthly": Decimal("0.00"),
@@ -148,7 +148,7 @@ class ExpenseService:
             # Category rollup
             if category not in by_category:
                 by_category[category] = Decimal("0.00")
-            
+
             # Annualize based on frequency
             if frequency == "monthly":
                 by_category[category] += amount
@@ -189,7 +189,7 @@ class ExpenseService:
         file_content: bytes,
         filename: str,
         weaviate_client: Any = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Process bill/invoice upload with OCR and intelligent parsing.
         Supports: PDF, PNG, JPG, JPEG
@@ -208,7 +208,7 @@ class ExpenseService:
                 "message": "already uploaded bill",
                 "bill": existing_bill,
             }
-        
+
         try:
             # Extract text using OCR
             if file_ext == "pdf":
@@ -232,11 +232,11 @@ class ExpenseService:
                     "message": "already uploaded bill",
                     "bill": legacy_duplicate,
                 }
-    
+
             logger.warning("OCR extracted text for user_id=%s: %r", user_id, text)
             # Parse extracted text
             extracted_data = await self._parse_bill_text(text)
-            
+
             if not extracted_data:
                 OCR_FAILURES_TOTAL.labels(source="expenses", reason="empty_extraction").inc()
                 logger.warning("Could not extract expense data user_id=%s filename=%s", user_id, safe_filename)
@@ -322,7 +322,7 @@ class ExpenseService:
                 "message": f"Processing failed: {str(e)}"
             }
 
-    async def _find_uploaded_bill(self, user_id: str, file_hash: str) -> Optional[Dict[str, Any]]:
+    async def _find_uploaded_bill(self, user_id: str, file_hash: str) -> dict[str, Any] | None:
         row = await self.db.fetch_one(
             """
             SELECT file_id, original_filename, document_type, file_format,
@@ -368,7 +368,7 @@ class ExpenseService:
         user_id: str,
         filename: str,
         ocr_text: str,
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         if not ocr_text:
             return None
 
@@ -409,8 +409,8 @@ class ExpenseService:
         file_hash: str,
         file_id: str,
         file_path: str,
-        extracted_data: Dict[str, Any],
-    ) -> Dict[str, str]:
+        extracted_data: dict[str, Any],
+    ) -> dict[str, str]:
         row = await self.db.fetch_one(
             """
             INSERT INTO financial_documents (
@@ -453,7 +453,7 @@ class ExpenseService:
         document_id: str,
         file_id: str,
         text: str,
-        extracted_data: Dict[str, Any],
+        extracted_data: dict[str, Any],
         weaviate_client: Any = None,
     ) -> None:
         """Persist bill OCR chunks and best-effort index them in Weaviate."""
@@ -496,14 +496,14 @@ class ExpenseService:
             start = time.perf_counter()
             # Use the new FinancialWeaviateClient for proper schema and error handling
             from backend.rag.financial.weaviate_client import FinancialWeaviateClient
-            
+
             if weaviate_client is None:
                 logger.warning("Weaviate client unavailable - skipping financial document indexing")
                 return
-            
+
             financial_client = FinancialWeaviateClient()
             financial_client._client = weaviate_client
-            
+
             # Insert chunk with proper metadata
             financial_client.insert_chunk(
                 user_id=user_id,
@@ -553,15 +553,16 @@ class ExpenseService:
     async def _extract_text_from_pdf(self, file_content: bytes) -> str:
         """Extract text from PDF using PyPDF2 or pdfplumber."""
         try:
-            import pdfplumber
-            import tempfile
             import os
-            
+            import tempfile
+
+            import pdfplumber
+
             # Write to temporary file
             with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
                 tmp.write(file_content)
                 tmp_path = tmp.name
-            
+
             try:
                 text = ""
                 with pdfplumber.open(tmp_path) as pdf:
@@ -578,17 +579,19 @@ class ExpenseService:
     async def _extract_text_from_image(self, file_content: bytes) -> str:
         """Extract text from image using Tesseract OCR."""
         try:
-            import pytesseract
             import os
+
+            import pytesseract
             tesseract_path = os.getenv("TESSERACT_PATH")
             if tesseract_path:
                 pytesseract.pytesseract.tesseract_cmd = tesseract_path
-            from PIL import Image
             import io
-            
+
+            from PIL import Image
+
             # Load image
             image = Image.open(io.BytesIO(file_content))
-            
+
             # Run OCR
             text = pytesseract.image_to_string(image)
             return text
@@ -601,7 +604,7 @@ class ExpenseService:
             logger.exception("Image OCR extraction failed")
             return ""
 
-    async def _parse_bill_text(self, text: str) -> Optional[Dict[str, Any]]:
+    async def _parse_bill_text(self, text: str) -> dict[str, Any] | None:
         """
         Intelligently parse bill text to extract:
         - merchant name
@@ -626,7 +629,7 @@ class ExpenseService:
             "amount_details": {},
         }
 
-        def parse_amount(raw_amount: str) -> Optional[float]:
+        def parse_amount(raw_amount: str) -> float | None:
             number_match = re.search(r"\d[\d,]*(?:\.\d{1,2})?", raw_amount)
             if not number_match:
                 return None

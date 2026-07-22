@@ -11,9 +11,9 @@ import logging
 import os
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 import numpy as np
 
@@ -28,15 +28,15 @@ logger = logging.getLogger(__name__)
 class DataDriftReport:
     """Result of an Evidently-based data drift analysis."""
     model_name: str
-    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     dataset_drift: bool = False
     drift_share: float = 0.0
     num_features: int = 0
     num_drifted_features: int = 0
-    feature_details: List[Dict[str, Any]] = field(default_factory=list)
-    report_path: Optional[str] = None
+    feature_details: list[dict[str, Any]] = field(default_factory=list)
+    report_path: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "model_name": self.model_name,
             "timestamp": self.timestamp,
@@ -53,14 +53,14 @@ class DataDriftReport:
 class PerformanceReport:
     """Result of a model performance analysis."""
     model_name: str
-    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-    metrics: Dict[str, float] = field(default_factory=dict)
-    metric_changes: Dict[str, float] = field(default_factory=dict)
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    metrics: dict[str, float] = field(default_factory=dict)
+    metric_changes: dict[str, float] = field(default_factory=dict)
     num_predictions: int = 0
-    quality_metrics: Dict[str, float] = field(default_factory=dict)
-    report_path: Optional[str] = None
+    quality_metrics: dict[str, float] = field(default_factory=dict)
+    report_path: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "model_name": self.model_name,
             "timestamp": self.timestamp,
@@ -122,13 +122,13 @@ class ModelMonitor:
         self,
         report_dir: str = DEFAULT_REPORT_DIR,
         drift_share_threshold: float = 0.5,
-        alert_callback: Optional[Any] = None,
+        alert_callback: Any | None = None,
     ):
         self.report_dir = Path(report_dir)
         self.report_dir.mkdir(parents=True, exist_ok=True)
         self.drift_share_threshold = drift_share_threshold
         self._alert_callback = alert_callback
-        self._performance_history: Dict[str, List[Dict[str, Any]]] = {}
+        self._performance_history: dict[str, list[dict[str, Any]]] = {}
         self._evidently_available = self._check_evidently()
 
     def _check_evidently(self) -> bool:
@@ -179,10 +179,9 @@ class ModelMonitor:
         save_report: bool,
     ) -> DataDriftReport:
         """Generate drift report using Evidently AI."""
-        from evidently import ColumnMapping
         from evidently.metrics import DatasetDriftMetric, DriftedColumnsCount
-        from evidently.report import Report
         from evidently.pipeline.column_mapping import ColumnMapping as CM
+        from evidently.report import Report
 
         # Ensure we have DataFrames
         ref_df = self._to_dataframe(reference_data)
@@ -307,9 +306,9 @@ class ModelMonitor:
         model_name: str,
         y_true: np.ndarray,
         y_pred: np.ndarray,
-        y_proba: Optional[np.ndarray] = None,
-        labels: Optional[List[str]] = None,
-        previous_metrics: Optional[Dict[str, float]] = None,
+        y_proba: np.ndarray | None = None,
+        labels: list[str] | None = None,
+        previous_metrics: dict[str, float] | None = None,
         save_report: bool = True,
         task_type: str = "auto",
     ) -> PerformanceReport:
@@ -326,8 +325,8 @@ class ModelMonitor:
             unique_vals = np.unique(y_true)
             task_type = "classification" if len(unique_vals) <= 20 else "regression"
 
-        metrics: Dict[str, float] = {}
-        metric_changes: Dict[str, float] = {}
+        metrics: dict[str, float] = {}
+        metric_changes: dict[str, float] = {}
 
         if task_type == "classification":
             metrics = self._compute_classification_metrics(y_true, y_pred, y_proba, labels)
@@ -357,7 +356,7 @@ class ModelMonitor:
         if model_name not in self._performance_history:
             self._performance_history[model_name] = []
         self._performance_history[model_name].append({
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "metrics": metrics,
             "changes": metric_changes,
         })
@@ -393,21 +392,20 @@ class ModelMonitor:
     def _compute_classification_metrics(
         y_true: np.ndarray,
         y_pred: np.ndarray,
-        y_proba: Optional[np.ndarray],
-        labels: Optional[List[str]],
-    ) -> Dict[str, float]:
+        y_proba: np.ndarray | None,
+        labels: list[str] | None,
+    ) -> dict[str, float]:
         """Compute classification performance metrics."""
         from sklearn.metrics import (
             accuracy_score,
+            f1_score,
+            log_loss,
             precision_score,
             recall_score,
-            f1_score,
             roc_auc_score,
-            confusion_matrix,
-            log_loss,
         )
 
-        metrics: Dict[str, float] = {
+        metrics: dict[str, float] = {
             "accuracy": float(accuracy_score(y_true, y_pred)),
             "precision_macro": float(precision_score(y_true, y_pred, average="macro", zero_division=0)),
             "recall_macro": float(recall_score(y_true, y_pred, average="macro", zero_division=0)),
@@ -440,14 +438,14 @@ class ModelMonitor:
     def _compute_regression_metrics(
         y_true: np.ndarray,
         y_pred: np.ndarray,
-    ) -> Dict[str, float]:
+    ) -> dict[str, float]:
         """Compute regression performance metrics."""
         from sklearn.metrics import (
-            mean_absolute_error,
-            mean_squared_error,
-            mean_absolute_percentage_error,
-            r2_score,
             explained_variance_score,
+            mean_absolute_error,
+            mean_absolute_percentage_error,
+            mean_squared_error,
+            r2_score,
         )
 
         mae = float(mean_absolute_error(y_true, y_pred))
@@ -483,9 +481,9 @@ class ModelMonitor:
     # Performance Degradation Checks
     # ------------------------------------------------------------------
 
-    def _check_performance_degradation(self, metric_changes: Dict[str, float]) -> List[str]:
+    def _check_performance_degradation(self, metric_changes: dict[str, float]) -> list[str]:
         """Check if any metric has degraded beyond thresholds."""
-        alerts: List[str] = []
+        alerts: list[str] = []
 
         for metric_name, change in metric_changes.items():
             # For metrics where decrease is bad
@@ -601,8 +599,8 @@ class ModelMonitor:
     # ------------------------------------------------------------------
 
     def get_performance_history(
-        self, model_name: Optional[str] = None, last_n: int = 20
-    ) -> Dict[str, List[Dict[str, Any]]]:
+        self, model_name: str | None = None, last_n: int = 20
+    ) -> dict[str, list[dict[str, Any]]]:
         """Retrieve tracked performance history for one or all models."""
         history = self._performance_history
         if model_name:

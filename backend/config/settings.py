@@ -3,9 +3,9 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
+from dotenv import dotenv_values, load_dotenv
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from dotenv import dotenv_values, load_dotenv
 
 # Keep explicit module constants for existing imports.
 PATCHTST_MODEL_PATH: str = "models/patchtst"
@@ -314,7 +314,7 @@ class Settings(BaseSettings):
         return self.data_retention_days
 
 
-@lru_cache()
+@lru_cache
 def get_settings() -> Settings:
     settings = Settings()
     if not settings.database_url or settings.database_url == _DEFAULT_DATABASE_URL:

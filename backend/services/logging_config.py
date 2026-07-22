@@ -7,9 +7,9 @@ Phases 11-13: Add structured logging for all critical operations.
 import json
 import logging
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 import structlog
 
@@ -18,8 +18,8 @@ class JsonLogFormatter(logging.Formatter):
     """Small JSON formatter for standard-library logging records."""
 
     def format(self, record: logging.LogRecord) -> str:
-        payload: Dict[str, Any] = {
-            "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        payload: dict[str, Any] = {
+            "timestamp": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             "level": record.levelname.lower(),
             "logger": record.name,
             "message": record.getMessage(),
@@ -43,12 +43,12 @@ def init_structured_logging(
     log_file: str | None = None,
 ) -> None:
     """Initialize structured logging with JSON output."""
-    
+
     # Ensure log directory exists
     if log_file:
         log_path = Path(log_file).parent
         log_path.mkdir(parents=True, exist_ok=True)
-    
+
     # Configure structlog
     structlog.configure(
         processors=[
@@ -66,25 +66,25 @@ def init_structured_logging(
         logger_factory=structlog.stdlib.LoggerFactory(),
         cache_logger_on_first_use=True,
     )
-    
+
     formatter = JsonLogFormatter()
 
     # Configure standard logging
     handlers: list[logging.Handler] = []
-    
+
     # Console handler
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(getattr(logging, log_level.upper(), logging.INFO))
     console_handler.setFormatter(formatter)
     handlers.append(console_handler)
-    
+
     # File handler
     if log_file:
         file_handler = logging.FileHandler(log_file, mode="a")
         file_handler.setLevel(getattr(logging, log_level.upper(), logging.INFO))
         file_handler.setFormatter(formatter)
         handlers.append(file_handler)
-    
+
     # Configure root logger
     root_logger = logging.getLogger()
     root_logger.handlers.clear()
@@ -96,28 +96,28 @@ def init_structured_logging(
 # Logging context managers for structured logging
 class LogContext:
     """Context manager for structured logging with automatic timing."""
-    
+
     def __init__(self, name: str, **context: Any):
         self.name = name
         self.context = context
         self.logger = structlog.get_logger(__name__)
         self.start_time = None
-    
+
     def __enter__(self):
-        self.start_time = datetime.now(timezone.utc)
+        self.start_time = datetime.now(UTC)
         self.logger.info(
-            f"operation.start",
+            "operation.start",
             operation=self.name,
             **self.context,
         )
         return self
-    
+
     def __exit__(self, exc_type, exc_val, exc_tb):
-        duration_ms = (datetime.now(timezone.utc) - self.start_time).total_seconds() * 1000
-        
+        duration_ms = (datetime.now(UTC) - self.start_time).total_seconds() * 1000
+
         if exc_type:
             self.logger.error(
-                f"operation.failed",
+                "operation.failed",
                 operation=self.name,
                 error=str(exc_val),
                 error_type=exc_type.__name__,
@@ -126,7 +126,7 @@ class LogContext:
             )
         else:
             self.logger.info(
-                f"operation.success",
+                "operation.success",
                 operation=self.name,
                 duration_ms=duration_ms,
                 **self.context,
@@ -136,9 +136,9 @@ class LogContext:
 # Logging functions for key operations
 class OperationLogger:
     """Centralized logging for all critical operations."""
-    
+
     logger = structlog.get_logger(__name__)
-    
+
     @classmethod
     def log_upload(
         cls,
@@ -166,7 +166,7 @@ class OperationLogger:
                 document_type=document_type,
                 error=error,
             )
-    
+
     @classmethod
     def log_ocr_extraction(
         cls,
@@ -195,7 +195,7 @@ class OperationLogger:
                 document_type=document_type,
                 error=error,
             )
-    
+
     @classmethod
     def log_weaviate_indexing(
         cls,
@@ -221,7 +221,7 @@ class OperationLogger:
                 chunk_id=chunk_id,
                 error=error,
             )
-    
+
     @classmethod
     def log_retrieval(
         cls,
@@ -229,7 +229,7 @@ class OperationLogger:
         query: str,
         result_count: int,
         duration_ms: float,
-        filters: Dict[str, Any] | None = None,
+        filters: dict[str, Any] | None = None,
     ) -> None:
         """Log document retrieval operation."""
         cls.logger.info(
@@ -240,7 +240,7 @@ class OperationLogger:
             duration_ms=duration_ms,
             filters=filters,
         )
-    
+
     @classmethod
     def log_orchestration(
         cls,
@@ -273,7 +273,7 @@ class OperationLogger:
                 error=error,
                 duration_ms=duration_ms,
             )
-    
+
     @classmethod
     def log_llm_request(
         cls,
@@ -302,7 +302,7 @@ class OperationLogger:
                 error=error,
                 error_type=type(error).__name__ if error else None,
             )
-    
+
     @classmethod
     def log_user_isolation_check(
         cls,
@@ -325,7 +325,7 @@ class OperationLogger:
                 operation=operation,
                 error=error,
             )
-    
+
     @classmethod
     def log_database_operation(
         cls,
@@ -351,7 +351,7 @@ class OperationLogger:
                 user_id=user_id,
                 error=error,
             )
-    
+
     @classmethod
     def log_cache_operation(
         cls,

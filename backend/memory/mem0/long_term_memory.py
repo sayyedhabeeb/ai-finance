@@ -9,7 +9,7 @@ module wraps the Mem0 client for use in the AI Financial Brain.
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +28,8 @@ class Mem0LongTermMemory:
 
     def __init__(
         self,
-        api_key: Optional[str] = None,
-        config: Optional[dict[str, Any]] = None,
+        api_key: str | None = None,
+        config: dict[str, Any] | None = None,
     ) -> None:
         """Initialise the Mem0 client.
 
@@ -108,7 +108,7 @@ class Mem0LongTermMemory:
         self,
         user_id: str,
         content: str,
-        metadata: Optional[dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Add a new memory for a user.
 

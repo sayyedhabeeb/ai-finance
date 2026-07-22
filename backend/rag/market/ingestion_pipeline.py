@@ -17,7 +17,6 @@ import hashlib
 import logging
 import re
 from typing import Any
-from urllib.parse import urlparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -25,7 +24,7 @@ from bs4 import BeautifulSoup
 from backend.rag.chunking.strategies import DocumentChunker
 from backend.rag.embeddings.embedder import EmbeddingService
 from backend.rag.market.weaviate_client import MarketWeaviateClient
-from backend.rag.models import ChunkedDocument, RAGDocument, RetrievalResult
+from backend.rag.models import RAGDocument
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +144,7 @@ class MarketDocumentIngestionPipeline:
         """Close the HTTP client."""
         self._http_client.close()
 
-    def __enter__(self) -> "MarketDocumentIngestionPipeline":
+    def __enter__(self) -> MarketDocumentIngestionPipeline:
         return self
 
     def __exit__(self, *args: Any) -> None:
@@ -313,7 +312,7 @@ class MarketDocumentIngestionPipeline:
 
         # Local file
         try:
-            with open(filing_path, "r", encoding="utf-8", errors="replace") as f:
+            with open(filing_path, encoding="utf-8", errors="replace") as f:
                 content = f.read()
         except FileNotFoundError:
             logger.error("Filing file not found: %s", filing_path)
@@ -432,7 +431,7 @@ class MarketDocumentIngestionPipeline:
             "docId": doc.doc_id,
             "chunkIndex": chunk_index,
             "checksum": hashlib.sha256(
-                f"{chunk_text}:{doc.doc_id}:{chunk_index}".encode("utf-8")
+                f"{chunk_text}:{doc.doc_id}:{chunk_index}".encode()
             ).hexdigest(),
             "vector": embedding,
         }

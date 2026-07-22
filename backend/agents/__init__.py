@@ -11,17 +11,15 @@ Usage::
 
 from __future__ import annotations
 
-from backend.config.schemas import AgentType
-
-from backend.agents.personal_cfo import PersonalCFOAgent
-from backend.agents.market_analyst import MarketAnalystAgent
-from backend.agents.news_sentiment import NewsSentimentAgent
-from backend.agents.risk_analyst import RiskAnalystAgent
-from backend.agents.portfolio_manager import PortfolioManagerAgent
-from backend.agents.critic import CriticAgent
-
 # Import the base class for subclasses
 from backend.agents.base import BaseAgent
+from backend.agents.critic import CriticAgent
+from backend.agents.market_analyst import MarketAnalystAgent
+from backend.agents.news_sentiment import NewsSentimentAgent
+from backend.agents.personal_cfo import PersonalCFOAgent
+from backend.agents.portfolio_manager import PortfolioManagerAgent
+from backend.agents.risk_analyst import RiskAnalystAgent
+from backend.config.schemas import AgentType
 
 __all__ = [
     "BaseAgent",

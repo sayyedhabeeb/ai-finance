@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any
 
 import structlog
 
@@ -12,7 +12,7 @@ class DataProvider:
     """Service to provide financial data for agents to perform analysis."""
 
     @staticmethod
-    async def get_portfolio_data(db, user_id: str) -> Dict[str, Any]:
+    async def get_portfolio_data(db, user_id: str) -> dict[str, Any]:
         """Return real portfolio holdings and metrics from PostgreSQL."""
         rows = await db.fetch_all(
             """
@@ -23,7 +23,7 @@ class DataProvider:
             """,
             user_id
         )
-        
+
         if not rows:
             return {
                 "total_value": 0.0,
@@ -35,7 +35,7 @@ class DataProvider:
 
         holdings = []
         total_value = 0.0
-        
+
         for row in rows:
             h = dict(row)
             curr_price = float(h["current_price"]) if h.get("current_price") is not None else None
@@ -46,12 +46,12 @@ class DataProvider:
             h["current_price"] = curr_price
             h["valuation_status"] = "current" if value is not None and curr_price is not None else "unavailable"
             holdings.append(h)
-            
+
         # Calculate weights
         if total_value > 0:
             for h in holdings:
                 h["weight"] = (h["value"] / total_value) if h["value"] is not None else None
-        
+
         return {
             "total_value": total_value,
             "currency": "INR",
@@ -60,20 +60,20 @@ class DataProvider:
         }
 
     @staticmethod
-    def get_market_returns(symbols: List[str], days: int = 252) -> Dict[str, List[float]]:
+    def get_market_returns(symbols: list[str], days: int = 252) -> dict[str, list[float]]:
         """Return persisted market return series for the requested symbols."""
         from backend.services.ml_model_store import get_returns_data
 
         return get_returns_data(symbols, limit=days)
 
     @staticmethod
-    def get_sector_data() -> Dict[str, Dict[str, float]]:
+    def get_sector_data() -> dict[str, dict[str, float]]:
         """Return sector metrics only when backed by a real ingestion source."""
         logger.info("sector_data.empty_state no persisted sector feed configured")
         return {}
 
     @staticmethod
-    def get_tax_context(user_id: str) -> Dict[str, Any]:
+    def get_tax_context(user_id: str) -> dict[str, Any]:
         """Return tax-related data for the user when available."""
         logger.info("tax_context.empty_state user_id=%s", user_id)
         return {

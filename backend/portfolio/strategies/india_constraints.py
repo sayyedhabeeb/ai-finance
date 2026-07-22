@@ -18,9 +18,9 @@ Typical usage::
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
-from datetime import datetime, date, timedelta
-from typing import Any, Optional
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +189,7 @@ class Trade:
     sector: str = "UNKNOWN"
     asset_type: str = "equity"
     holding_days_at_sale: int = 0  # Relevant for sells
-    buy_price_for_lots: Optional[float] = None  # FIFO buy price for capital gains
+    buy_price_for_lots: float | None = None  # FIFO buy price for capital gains
 
 
 @dataclass
@@ -246,10 +246,10 @@ class IndiaPortfolioConstraints:
     def validate_constraints(
         self,
         weights: dict[str, float],
-        holdings: Optional[list[Holding]] = None,
-        sector_map: Optional[dict[str, str]] = None,
-        max_single_stock: Optional[float] = None,
-        max_sector: Optional[dict[str, float]] = None,
+        holdings: list[Holding] | None = None,
+        sector_map: dict[str, str] | None = None,
+        max_single_stock: float | None = None,
+        max_sector: dict[str, float] | None = None,
     ) -> list[str]:
         """Validate portfolio weights against all India-specific constraints.
 
@@ -366,7 +366,7 @@ class IndiaPortfolioConstraints:
     def calculate_tax_impact(
         self,
         trades: list[Trade],
-        assessable_income: Optional[float] = None,
+        assessable_income: float | None = None,
     ) -> dict[str, Any]:
         """Calculate tax impact of a list of trades.
 
@@ -490,7 +490,7 @@ class IndiaPortfolioConstraints:
     def analyze_tax_loss_harvest(
         self,
         holdings: list[Holding],
-        target_symbol: Optional[str] = None,
+        target_symbol: str | None = None,
     ) -> dict[str, Any]:
         """Identify tax-loss harvesting opportunities.
 

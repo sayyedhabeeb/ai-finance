@@ -1,5 +1,6 @@
-from fastapi import UploadFile, HTTPException
-from typing import Iterable
+from collections.abc import Iterable
+
+from fastapi import HTTPException, UploadFile
 
 # NOTE: text/plain, .doc/.docx, and .rtf were intentionally removed from
 # this list. A "financial document upload" endpoint that accepts plain

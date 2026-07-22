@@ -11,9 +11,9 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Optional
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
 
 import asyncpg
 
@@ -97,7 +97,7 @@ class MemoryEntry:
         }
 
     @classmethod
-    def from_row(cls, row: Record) -> "MemoryEntry":  # type: ignore[type-arg]
+    def from_row(cls, row: Record) -> MemoryEntry:  # type: ignore[type-arg]
         return cls(
             id=row["id"],
             user_id=row["user_id"],
@@ -227,8 +227,8 @@ class EpisodicMemoryStore:
         summary: str,
         outcome: str = "",
         sentiment: str = "neutral",
-        entities: Optional[dict[str, Any]] = None,
-        context: Optional[dict[str, Any]] = None,
+        entities: dict[str, Any] | None = None,
+        context: dict[str, Any] | None = None,
         importance: float = 0.5,
     ) -> str:
         """Persist a new episodic event.
@@ -252,7 +252,7 @@ class EpisodicMemoryStore:
         event_id = str(uuid.uuid4())
         entities = entities or {}
         context = context or {}
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Build a text representation for embedding
         embed_text = f"{event_type}: {summary}. Outcome: {outcome}"
@@ -339,7 +339,7 @@ class EpisodicMemoryStore:
         user_id: str,
         start: datetime,
         end: datetime,
-        event_type: Optional[str] = None,
+        event_type: str | None = None,
     ) -> list[MemoryEntry]:
         """Recall events that occurred within a time range.
 

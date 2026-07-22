@@ -12,9 +12,9 @@ authenticated user and rejected with 403 if it doesn't match.
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from backend.api.middleware.auth import get_current_user
@@ -25,26 +25,26 @@ router = APIRouter(prefix="/api/v1/goals", tags=["goals"])
 class GoalIn(BaseModel):
     user_id: str = Field(..., min_length=1)
     goal_type: str = Field(default="custom")
-    title: Optional[str] = None
-    description: Optional[str] = None
+    title: str | None = None
+    description: str | None = None
     target_amount: Decimal = Field(gt=0)
     current_amount: Decimal = Field(default=Decimal("0.00"), ge=0)
     monthly_contribution: Decimal = Field(default=Decimal("0.00"), ge=0)
-    target_date: Optional[date] = None
+    target_date: date | None = None
     priority: int = Field(default=5, ge=1, le=10)
     status: str = Field(default="on_track")
 
 
 class GoalPatch(BaseModel):
-    goal_type: Optional[str] = None
-    title: Optional[str] = None
-    description: Optional[str] = None
-    target_amount: Optional[Decimal] = Field(default=None, gt=0)
-    current_amount: Optional[Decimal] = Field(default=None, ge=0)
-    monthly_contribution: Optional[Decimal] = Field(default=None, ge=0)
-    target_date: Optional[date] = None
-    priority: Optional[int] = Field(default=None, ge=1, le=10)
-    status: Optional[str] = None
+    goal_type: str | None = None
+    title: str | None = None
+    description: str | None = None
+    target_amount: Decimal | None = Field(default=None, gt=0)
+    current_amount: Decimal | None = Field(default=None, ge=0)
+    monthly_contribution: Decimal | None = Field(default=None, ge=0)
+    target_date: date | None = None
+    priority: int | None = Field(default=None, ge=1, le=10)
+    status: str | None = None
 
 
 async def _get_db(request: Request):
@@ -54,7 +54,7 @@ async def _get_db(request: Request):
     return db
 
 
-def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+def _verify_ownership(current_user: dict[str, Any], requested_user_id: str) -> str:
     """Ensure the authenticated user only ever acts on their own data."""
     authenticated_user_id = current_user["user_id"]
     if requested_user_id != authenticated_user_id:
@@ -78,7 +78,7 @@ async def _ensure_user_exists(db, user_id: str) -> None:
     )
 
 
-def _serialize_goal(row) -> Dict[str, Any]:
+def _serialize_goal(row) -> dict[str, Any]:
     goal = dict(row)
     for key in ("target_amount", "current_amount", "monthly_contribution"):
         goal[key] = float(goal.get(key) or 0)
@@ -90,9 +90,9 @@ def _serialize_goal(row) -> Dict[str, Any]:
     return goal
 
 
-@router.get("/", response_model=List[Dict[str, Any]])
+@router.get("/", response_model=list[dict[str, Any]])
 async def list_goals(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     db=Depends(_get_db),
 ):
     rows = await db.fetch_all(
@@ -109,10 +109,10 @@ async def list_goals(
     return [_serialize_goal(row) for row in rows]
 
 
-@router.post("/", response_model=Dict[str, Any], status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=dict[str, Any], status_code=status.HTTP_201_CREATED)
 async def create_goal(
     goal: GoalIn,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     db=Depends(_get_db),
 ):
     _verify_ownership(current_user, goal.user_id)
@@ -151,11 +151,11 @@ async def create_goal(
     return _serialize_goal(row)
 
 
-@router.put("/{goal_id}", response_model=Dict[str, Any])
+@router.put("/{goal_id}", response_model=dict[str, Any])
 async def update_goal(
     goal_id: uuid.UUID,
     patch: GoalPatch,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     db=Depends(_get_db),
 ):
     uid = current_user["user_id"]
@@ -213,7 +213,7 @@ async def update_goal(
 @router.delete("/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_goal(
     goal_id: uuid.UUID,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     db=Depends(_get_db),
 ):
     uid = current_user["user_id"]

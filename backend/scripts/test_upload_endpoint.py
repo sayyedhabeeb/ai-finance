@@ -1,6 +1,7 @@
+import io
+
 import requests
 from PIL import Image, ImageDraw
-import io
 
 url = "http://localhost:8000/api/v1/expenses/upload"
 

@@ -1,14 +1,20 @@
-import logging
-from decimal import Decimal
-from typing import List, Optional, Dict, Any
-from datetime import datetime, date
-import uuid
-import re
 import hashlib
-from backend.models.portfolio import Holding, HoldingCreate, Transaction, TransactionCreate, PortfolioSummary, PortfolioAllocation, PortfolioRisk
+import logging
+import re
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from backend.models.portfolio import (
+    HoldingCreate,
+    PortfolioAllocation,
+    PortfolioSummary,
+    TransactionCreate,
+)
 from backend.services.analytics.portfolio_analytics import PortfolioAnalytics
-from backend.services.risk.risk_analyzer import RiskAnalyzer
 from backend.services.document_storage import DocumentStorageService
+from backend.services.risk.risk_analyzer import RiskAnalyzer
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +34,7 @@ class PortfolioService:
             "Local User",
         )
 
-    async def add_holding(self, holding: HoldingCreate) -> Dict[str, Any]:
+    async def add_holding(self, holding: HoldingCreate) -> dict[str, Any]:
         """Add or update a holding in the database."""
         await self._ensure_user_exists(holding.user_id)
         # Check if holding exists
@@ -41,11 +47,11 @@ class PortfolioService:
             # Update existing holding (weighted average price)
             new_qty = Decimal(existing["quantity"]) + holding.quantity
             if new_qty > 0:
-                new_avg_price = (Decimal(existing["quantity"]) * Decimal(existing["buy_price"]) + 
+                new_avg_price = (Decimal(existing["quantity"]) * Decimal(existing["buy_price"]) +
                                 holding.quantity * holding.buy_price) / new_qty
             else:
                 new_avg_price = Decimal("0.00")
-            
+
             await self.db.execute(
                 """
                 UPDATE holdings 
@@ -72,7 +78,7 @@ class PortfolioService:
             )
             return {"status": "created", "id": str(new_id)}
 
-    async def update_holding(self, user_id: str, symbol: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+    async def update_holding(self, user_id: str, symbol: str, updates: dict[str, Any]) -> dict[str, Any]:
         """Update an existing holding."""
         existing = await self.db.fetch_one(
             "SELECT id FROM holdings WHERE user_id = $1 AND symbol = $2",
@@ -124,7 +130,7 @@ class PortfolioService:
         )
         return result != "DELETE 0"
 
-    async def get_holdings(self, user_id: str) -> List[Dict[str, Any]]:
+    async def get_holdings(self, user_id: str) -> list[dict[str, Any]]:
         """Fetch all holdings for a user."""
         rows = await self.db.fetch_all(
             "SELECT * FROM holdings WHERE user_id = $1 ORDER BY symbol",
@@ -167,7 +173,7 @@ class PortfolioService:
                         "UPDATE holdings SET quantity = $1, updated_at = NOW() WHERE id = $2",
                         new_qty, existing["id"]
                     )
-        
+
         return str(tx_id)
 
     async def get_summary(self, user_id: str) -> PortfolioSummary:
@@ -181,23 +187,23 @@ class PortfolioService:
                 daily_change_pct=Decimal("0.00"),
                 holdings_count=0
             )
-        
+
         total_value = Decimal("0.00")
         total_cost = Decimal("0.00")
-        
+
         for h in holdings:
             qty = Decimal(h["quantity"])
             buy_price = Decimal(h["buy_price"])
             if h.get("market_value") is not None:
                 total_value += Decimal(h["market_value"])
                 total_cost += qty * buy_price
-            
+
         unrealized_pnl = total_value - total_cost
-        
+
         # Daily movement is zero until market snapshots provide prior-close data.
         daily_change = Decimal("0.00")
         daily_change_pct = Decimal("0.00")
-        
+
         return PortfolioSummary(
             total_value=total_value,
             unrealized_gain_loss=unrealized_pnl,
@@ -211,45 +217,45 @@ class PortfolioService:
         holdings = await self.get_holdings(user_id)
         sector_exposure = {}
         asset_allocation = {}
-        
+
         total_value = Decimal("0.00")
         temp_holdings = []
-        
+
         for h in holdings:
             if h.get("market_value") is None:
                 continue
             val = Decimal(h["market_value"])
             total_value += val
             temp_holdings.append((h, val))
-            
+
         if total_value > 0:
             for h, val in temp_holdings:
                 sector = h.get("sector") or "Unknown"
                 asset_type = h.get("asset_type") or "Other"
-                
+
                 sector_exposure[sector] = sector_exposure.get(sector, Decimal("0.00")) + (val / total_value)
                 asset_allocation[asset_type] = asset_allocation.get(asset_type, Decimal("0.00")) + (val / total_value)
-                
+
         return PortfolioAllocation(
             sector_exposure=sector_exposure,
             asset_allocation=asset_allocation
         )
 
-    async def refresh_market_prices(self, user_id: Optional[str] = None) -> Dict[str, Any]:
+    async def refresh_market_prices(self, user_id: str | None = None) -> dict[str, Any]:
         """Update current_price and market_value for all holdings from live market data."""
         query = "SELECT id, symbol, quantity, buy_price FROM holdings"
         params = []
         if user_id:
             query += " WHERE user_id = $1"
             params.append(user_id)
-        
+
         holdings = await self.db.fetch_all(query, *params)
         if not holdings:
             return {"status": "no_holdings", "updated": 0}
 
         symbols = list(set(h["symbol"] for h in holdings))
         prices = await self._fetch_live_prices(symbols)
-        
+
         updated_count = 0
         for h in holdings:
             symbol = h["symbol"]
@@ -257,7 +263,7 @@ class PortfolioService:
                 curr_price = Decimal(str(prices[symbol]))
                 qty = Decimal(h["quantity"])
                 market_value = qty * curr_price
-                
+
                 await self.db.execute(
                     """
                     UPDATE holdings 
@@ -267,27 +273,27 @@ class PortfolioService:
                     curr_price, market_value, h["id"]
                 )
                 updated_count += 1
-                
+
         return {"status": "success", "updated": updated_count}
 
-    async def _fetch_live_prices(self, symbols: List[str]) -> Dict[str, float]:
+    async def _fetch_live_prices(self, symbols: list[str]) -> dict[str, float]:
         """Fetch normalized live prices from the configured market data provider."""
         from backend.services.market_data_provider import get_market_data_provider
 
         provider = get_market_data_provider()
-        prices: Dict[str, float] = {}
+        prices: dict[str, float] = {}
         for symbol in symbols:
             quote = provider.get_quote(symbol)
             if quote and quote.get("price") is not None:
                 prices[symbol] = float(quote["price"])
         return prices
 
-    async def get_analytics(self, user_id: str) -> Dict[str, Any]:
+    async def get_analytics(self, user_id: str) -> dict[str, Any]:
         """Get comprehensive portfolio analytics."""
         analytics_engine = PortfolioAnalytics(self.db)
         return await analytics_engine.calculate_comprehensive_analytics(user_id)
 
-    async def get_risk_analysis(self, user_id: str) -> Dict[str, Any]:
+    async def get_risk_analysis(self, user_id: str) -> dict[str, Any]:
         """Get comprehensive risk analysis."""
         risk_analyzer = RiskAnalyzer(self.db)
         return await risk_analyzer.analyze_portfolio_risk(user_id)
@@ -307,7 +313,7 @@ class PortfolioService:
         )
         return str(snapshot_id)
 
-    async def get_historical_snapshots(self, user_id: str, limit: int = 90) -> List[Dict[str, Any]]:
+    async def get_historical_snapshots(self, user_id: str, limit: int = 90) -> list[dict[str, Any]]:
         """Get historical portfolio snapshots."""
         rows = await self.db.fetch_all(
             """
@@ -321,7 +327,7 @@ class PortfolioService:
         )
         return [dict(r) for r in rows]
 
-    async def parse_and_apply_weekly_report(self, user_id: str, report_text: str, weaviate_client: Any = None) -> Dict[str, Any]:
+    async def parse_and_apply_weekly_report(self, user_id: str, report_text: str, weaviate_client: Any = None) -> dict[str, Any]:
         """Persist a weekly financial report and import validated expense rows."""
         if not report_text.strip():
             return {"status": "error", "message": "The uploaded report is empty."}
@@ -344,7 +350,7 @@ class PortfolioService:
                 "file_id": existing_report["file_id"],
                 "upload_timestamp": existing_report["upload_timestamp"].isoformat(),
             }
-        
+
         # Helper to extract numbers
         def parse_amount(text_segment: str) -> Decimal:
             # removes currency symbols, commas, spaces and converts to Decimal
@@ -361,7 +367,7 @@ class PortfolioService:
         expenses_match = re.search(r"Total\s+Expenses:\s*(?:₹|Rs\.?|INR|\$)?\s*([\d,]+\.?\d*)", report_text, re.IGNORECASE)
         net_profit_match = re.search(r"Net\s+Profit:\s*(?:₹|Rs\.?|INR|\$)?\s*([\d,]+\.?\d*)", report_text, re.IGNORECASE)
         assets_match = re.search(r"Current\s+Assets:\s*(?:₹|Rs\.?|INR|\$)?\s*([\d,]+\.?\d*)", report_text, re.IGNORECASE)
-        
+
         total_income = parse_amount(income_match.group(1)) if income_match else Decimal("0.00")
         total_expenses = parse_amount(expenses_match.group(1)) if expenses_match else Decimal("0.00")
         net_profit = parse_amount(net_profit_match.group(1)) if net_profit_match else Decimal("0.00")
@@ -372,11 +378,11 @@ class PortfolioService:
         biz_match = re.search(r"Business\s+Profitability\s+Breakdown(.*?)(?=Itemised\s+Expense\s+Ledger|Current\s+Asset\s+Inventory|$)", report_text, re.DOTALL | re.IGNORECASE)
         if biz_match:
             biz_section = biz_match.group(1)
-            
+
         businesses = []
         biz_blocks = re.findall(
-            r"([A-Za-z0-9\s\-\.\'\’]+?)\n\s*Revenue:\s*(?:₹|Rs\.?|INR|\$)?\s*([\d,]+\.?\d*)\n\s*Direct\s+Costs:\s*(?:₹|Rs\.?|INR|\$)?\s*([\d,]+\.?\d*)\n\s*Net\s+Profit:\s*(?:₹|Rs\.?|INR|\$)?\s*([\d,]+\.?\d*)", 
-            biz_section, 
+            r"([A-Za-z0-9\s\-\.\'\’]+?)\n\s*Revenue:\s*(?:₹|Rs\.?|INR|\$)?\s*([\d,]+\.?\d*)\n\s*Direct\s+Costs:\s*(?:₹|Rs\.?|INR|\$)?\s*([\d,]+\.?\d*)\n\s*Net\s+Profit:\s*(?:₹|Rs\.?|INR|\$)?\s*([\d,]+\.?\d*)",
+            biz_section,
             re.IGNORECASE
         )
         for block in biz_blocks:
@@ -398,47 +404,47 @@ class PortfolioService:
         ledger_match = re.search(r"Itemised\s+Expense\s+Ledger[^\n]*\n(.*?)(?=💰|Current\s+Asset\s+Inventory|$)", report_text, re.DOTALL | re.IGNORECASE)
         if ledger_match:
             ledger_section = ledger_match.group(1)
-            
+
         payment_modes_pattern = r"(Current A/C NetBanking|Corporate Credit Card|Business Credit Card|UPI \((?:GPay|PhonePe|Paytm|AmazonPay)\)|UPI|NetBanking|Cash|Credit Card|Debit Card)"
-        
+
         expenses = []
         for line in ledger_section.strip().split("\n"):
             line = line.strip()
             if not line or "Date" in line or "Category" in line:
                 continue
-            
+
             date_match = re.match(r"^(\d{1,2}[-\s/](?:[A-Za-z]{3}|\d{1,2})[-\s/]\d{2,4})", line)
             if not date_match:
                 continue
-                
+
             date_str = date_match.group(1)
             rem = line[len(date_str):].strip()
-            
+
             status_match = re.search(r"\s+([A-Za-z]+)$", rem)
             if status_match:
                 status_str = status_match.group(1)
                 rem = rem[:-len(status_str) - 1].strip()
             else:
                 status_str = "pending"
-                
+
             amount_match = re.search(r"\s+([\d,]+\.\d{2})\s*$", rem)
             if not amount_match:
                 amount_match = re.search(r"\s+([\d,]+)\s*$", rem)
-            
+
             if amount_match:
                 amount_str = amount_match.group(1)
                 rem = rem[:-len(amount_str) - 1].strip()
                 expense_amount = parse_amount(amount_str)
             else:
                 expense_amount = Decimal("0.00")
-                
+
             cat_match = re.match(r"^([A-Za-z\-]+)\s+", rem)
             if cat_match:
                 category_str = cat_match.group(1)
                 rem = rem[len(category_str):].strip()
             else:
                 category_str = "Other"
-                
+
             pay_match = re.search(payment_modes_pattern, rem, re.IGNORECASE)
             if pay_match:
                 payment_mode = pay_match.group(1)
@@ -446,9 +452,9 @@ class PortfolioService:
             else:
                 payment_mode = "unknown"
                 desc = rem
-                
+
             desc = desc.strip()
-            
+
             parsed_date = None
             for fmt in ["%d-%b-%Y", "%d-%B-%Y", "%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"]:
                 try:
@@ -456,7 +462,7 @@ class PortfolioService:
                     break
                 except ValueError:
                     pass
-                    
+
             if desc and parsed_date and expense_amount > 0:
                 expenses.append({
                     "date": parsed_date,
@@ -472,7 +478,7 @@ class PortfolioService:
         asset_match = re.search(r"Current\s+Asset\s+Inventory(.*?)(?=$)", report_text, re.DOTALL | re.IGNORECASE)
         if asset_match:
             asset_section = asset_match.group(1)
-            
+
         assets = []
         for line in asset_section.strip().split("\n"):
             line = line.strip()
@@ -510,7 +516,7 @@ class PortfolioService:
                         INSERT INTO expenses (id, user_id, merchant, amount, category, frequency, due_date, recurring_flag, status, raw_data, created_at, updated_at)
                         VALUES ($1, $2, $3, $4, $5, 'one-time', $6, FALSE, $7, $8, NOW(), NOW())
                         """,
-                        uuid.uuid4(), user_id, exp["description"], exp["amount"], exp["category"], exp["date"], exp["status"], 
+                        uuid.uuid4(), user_id, exp["description"], exp["amount"], exp["category"], exp["date"], exp["status"],
                         {"payment_mode": exp["payment_mode"], "weekly_report": True}
                     )
                     inserted_expenses_count += 1
@@ -524,7 +530,7 @@ class PortfolioService:
             )
             file_id = stored_report["file_id"]
             doc_id = uuid.uuid4()
-            
+
             document_row = await self.db.fetch_one(
                 """
                 INSERT INTO financial_documents (
@@ -563,7 +569,7 @@ class PortfolioService:
                 VALUES ($1, $2, $3, 0, $4, $5, $6)
                 ON CONFLICT DO NOTHING
                 """,
-                chunk_id, doc_id, user_id, report_text, 
+                chunk_id, doc_id, user_id, report_text,
                 {"source": "weekly_report_upload", "file_id": file_id, "checksum": checksum},
                 checksum,
             )

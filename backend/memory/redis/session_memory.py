@@ -10,9 +10,8 @@ from __future__ import annotations
 import json
 import logging
 import time
-import uuid
-from dataclasses import dataclass, field, asdict
-from typing import Any, Optional
+from dataclasses import asdict, dataclass, field
+from typing import Any
 
 import redis
 
@@ -65,7 +64,7 @@ class Message:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Message":
+    def from_dict(cls, data: dict[str, Any]) -> Message:
         return cls(
             role=data["role"],
             content=data["content"],
@@ -92,7 +91,7 @@ class ConversationContext:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ConversationContext":
+    def from_dict(cls, data: dict[str, Any]) -> ConversationContext:
         return cls(
             user_id=data.get("user_id", ""),
             session_id=data.get("session_id", ""),
@@ -216,7 +215,7 @@ class RedisSessionMemory:
         session_id: str,
         role: str,
         content: str,
-        metadata: Optional[dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         """Append a message to a session and trim the window.
 
@@ -367,7 +366,7 @@ class RedisSessionMemory:
         user_id: str,
         key: str,
         value: Any,
-        ttl: Optional[int] = None,
+        ttl: int | None = None,
     ) -> None:
         """Store an arbitrary value under a user-scoped key.
 

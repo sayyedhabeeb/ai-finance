@@ -100,7 +100,7 @@ class LogContext:
         self._context = kwargs
         self._token = None
 
-    def __enter__(self) -> "LogContext":
+    def __enter__(self) -> LogContext:
         self._token = structlog.contextvars.bind_contextvars(**self._context)
         return self
 

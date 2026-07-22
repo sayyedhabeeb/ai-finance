@@ -6,11 +6,10 @@ Lightweight liveness / readiness probes and Prometheus metrics exposition.
 
 import logging
 import time
-from typing import Any, Dict
 
 import prometheus_client
 from fastapi import APIRouter, Request
-from fastapi.responses import PlainTextResponse, JSONResponse
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from backend.observability.metrics import DEPENDENCY_HEALTH, DEPENDENCY_LATENCY_SECONDS
@@ -34,7 +33,7 @@ class HealthResponse(BaseModel):
     status: str = Field(..., description="Overall: healthy | degraded | unhealthy")
     version: str = "1.0.0"
     uptime_seconds: float
-    components: Dict[str, ComponentHealth]
+    components: dict[str, ComponentHealth]
 
 
 # ---------------------------------------------------------------------------
@@ -55,7 +54,7 @@ _start_time = time.time()
     description="Checks connectivity to PostgreSQL, Redis, and Weaviate. Returns 200 if healthy.",
 )
 async def health_check(request: Request) -> HealthResponse:
-    components: Dict[str, ComponentHealth] = {}
+    components: dict[str, ComponentHealth] = {}
     overall = "healthy"
 
     # --- PostgreSQL ---
@@ -156,6 +155,7 @@ async def metrics():
 @router.get("/env", summary="Get diagnostic environment details")
 async def get_env_details():
     import os
+
     from backend.config.settings import get_settings
     settings = get_settings()
     return {

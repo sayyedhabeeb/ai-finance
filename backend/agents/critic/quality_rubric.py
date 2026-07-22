@@ -14,10 +14,9 @@ Each dimension has:
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from backend.config.schemas import QualityRubric
-
 
 # ============================================================
 # Rubric Dimensions

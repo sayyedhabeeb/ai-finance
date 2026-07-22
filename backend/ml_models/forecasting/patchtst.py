@@ -16,10 +16,8 @@ from __future__ import annotations
 
 import copy
 import logging
-import math
 import os
-import uuid
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 import mlflow
 import mlflow.pytorch
@@ -27,7 +25,6 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 
 logger = logging.getLogger(__name__)
@@ -128,7 +125,7 @@ class TimeSeriesDataset(Dataset):
     def __init__(
         self,
         series: np.ndarray,
-        exog: Optional[np.ndarray] = None,
+        exog: np.ndarray | None = None,
         context_length: int = 96,
         forecast_horizon: int = 24,
         stride: int = 1,
@@ -148,7 +145,7 @@ class TimeSeriesDataset(Dataset):
             self.n_exog = 0
 
         # Build valid start indices
-        self.start_indices: List[int] = list(
+        self.start_indices: list[int] = list(
             range(0, series.shape[0] - total_len + 1, stride)
         )
 
@@ -158,14 +155,14 @@ class TimeSeriesDataset(Dataset):
     def __len__(self) -> int:
         return len(self.start_indices)
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, ...]:
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, ...]:
         start = self.start_indices[idx]
         end = start + self.context_length
 
         x = self.series[start:end]  # (context_len, n_features)
         y = self.series[end : end + self.forecast_horizon, 0:1]  # predict close
 
-        items: Tuple[torch.Tensor, ...] = (
+        items: tuple[torch.Tensor, ...] = (
             torch.from_numpy(x),
             torch.from_numpy(y),
         )
@@ -266,7 +263,7 @@ class PatchTSTEncoder(nn.Module):
         )
 
     def forward(
-        self, x: torch.Tensor, attn_mask: Optional[torch.Tensor] = None
+        self, x: torch.Tensor, attn_mask: torch.Tensor | None = None
     ) -> torch.Tensor:
         # x: (B, N_patches, d_model)
         residual = x
@@ -361,7 +358,7 @@ class PatchTST(nn.Module):
         )
 
         # Separate head for exogenous features
-        self.exog_head: Optional[nn.Module] = None
+        self.exog_head: nn.Module | None = None
 
         self._init_weights()
 
@@ -383,8 +380,8 @@ class PatchTST(nn.Module):
     def forward(
         self,
         x: torch.Tensor,
-        exog_x: Optional[torch.Tensor] = None,
-        exog_y: Optional[torch.Tensor] = None,
+        exog_x: torch.Tensor | None = None,
+        exog_y: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """
         Parameters
@@ -457,11 +454,11 @@ class SeriesPreprocessor:
     """
 
     def __init__(self) -> None:
-        self.means: Optional[np.ndarray] = None
-        self.stds: Optional[np.ndarray] = None
-        self.feature_names: Optional[List[str]] = None
+        self.means: np.ndarray | None = None
+        self.stds: np.ndarray | None = None
+        self.feature_names: list[str] | None = None
 
-    def fit(self, df: pd.DataFrame) -> "SeriesPreprocessor":
+    def fit(self, df: pd.DataFrame) -> SeriesPreprocessor:
         self.feature_names = list(df.columns)
         self.means = df.values.mean(axis=0).astype(np.float32)
         self.stds = df.values.std(axis=0).astype(np.float32)
@@ -525,8 +522,8 @@ class PatchTSTForecaster:
         dropout: float = 0.1,
         batch_size: int = 32,
         learning_rate: float = 1e-4,
-        device: Optional[str] = None,
-        mlflow_experiment: Optional[str] = None,
+        device: str | None = None,
+        mlflow_experiment: str | None = None,
     ) -> None:
         self.context_length = context_length
         self.forecast_horizon = forecast_horizon
@@ -546,7 +543,7 @@ class PatchTSTForecaster:
         else:
             self.device = device
 
-        self.model: Optional[PatchTST] = None
+        self.model: PatchTST | None = None
         self.preprocessor = SeriesPreprocessor()
         self._fitted = False
 
@@ -556,7 +553,7 @@ class PatchTSTForecaster:
 
     def _prepare_data(
         self, df: pd.DataFrame, val_split: float = 0.2
-    ) -> Tuple[DataLoader, DataLoader]:
+    ) -> tuple[DataLoader, DataLoader]:
         """Prepare training and validation DataLoaders from price DataFrame.
 
         Parameters
@@ -642,7 +639,7 @@ class PatchTSTForecaster:
         val_split: float = 0.2,
         patience: int = 10,
         verbose: bool = True,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Train the PatchTST model on price data.
 
         Parameters
@@ -717,14 +714,14 @@ class PatchTSTForecaster:
                 logger.warning("MLflow initialization failed: %s", exc)
 
         best_val_loss = float("inf")
-        best_state: Optional[Dict[str, Any]] = None
+        best_state: dict[str, Any] | None = None
         epochs_no_improve = 0
-        history: Dict[str, List[float]] = {"train_loss": [], "val_loss": []}
+        history: dict[str, list[float]] = {"train_loss": [], "val_loss": []}
 
         for epoch in range(1, n_epochs + 1):
             # --- Train ---
             self.model.train()
-            train_losses: List[float] = []
+            train_losses: list[float] = []
             for batch in train_loader:
                 x, y = batch[0].to(self.device), batch[1].squeeze(-1).to(self.device)
                 optimizer.zero_grad()
@@ -740,7 +737,7 @@ class PatchTSTForecaster:
 
             # --- Validate ---
             self.model.eval()
-            val_losses: List[float] = []
+            val_losses: list[float] = []
             with torch.no_grad():
                 for batch in val_loader:
                     x, y = batch[0].to(self.device), batch[1].squeeze(-1).to(self.device)
@@ -798,7 +795,7 @@ class PatchTSTForecaster:
     def predict(
         self,
         series: pd.Series,
-        horizon: Optional[int] = None,
+        horizon: int | None = None,
         confidence_level: float = 0.95,
         n_mc_samples: int = 100,
     ) -> pd.DataFrame:
@@ -856,7 +853,7 @@ class PatchTSTForecaster:
 
         # --- Confidence intervals via MC Dropout ---
         self.model.set_mc_dropout(True)
-        mc_preds: List[np.ndarray] = []
+        mc_preds: list[np.ndarray] = []
         with torch.no_grad():
             for _ in range(n_mc_samples):
                 p = self.model(x_tensor).squeeze(0).cpu().numpy()[:horizon]
@@ -888,9 +885,9 @@ class PatchTSTForecaster:
 
     def predict_batch(
         self,
-        price_data: Dict[str, pd.DataFrame],
-        horizon: Optional[int] = None,
-    ) -> Dict[str, pd.DataFrame]:
+        price_data: dict[str, pd.DataFrame],
+        horizon: int | None = None,
+    ) -> dict[str, pd.DataFrame]:
         """Predict for multiple tickers.
 
         Parameters
@@ -905,7 +902,7 @@ class PatchTSTForecaster:
         dict[str, pd.DataFrame]
             Mapping ticker -> prediction DataFrame.
         """
-        results: Dict[str, pd.DataFrame] = {}
+        results: dict[str, pd.DataFrame] = {}
         for ticker, df in price_data.items():
             try:
                 if "close" in df.columns:
@@ -967,7 +964,7 @@ class PatchTSTForecaster:
         logger.info("Model saved to %s", path)
 
     @classmethod
-    def load(cls, path: str, device: Optional[str] = None) -> "PatchTSTForecaster":
+    def load(cls, path: str, device: str | None = None) -> PatchTSTForecaster:
         """Load a saved model from disk.
 
         Parameters

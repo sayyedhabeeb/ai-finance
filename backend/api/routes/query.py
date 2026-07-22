@@ -14,28 +14,26 @@ doesn't match.
 
 import logging
 import re
-import time
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, confloat
 from starlette.concurrency import run_in_threadpool
 
-
+from backend.api.middleware.auth import get_current_user
 from backend.config.schemas import AgentTask, AgentType
 from backend.config.settings import get_settings
 from backend.observability.metrics import CHAT_ORCHESTRATION_FAILURES_TOTAL
 from backend.services.llm_service import generate_response
 from backend.services.orchestrator import Orchestrator
-from backend.api.middleware.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["query"])
 legacy_router = APIRouter(tags=["legacy"])
-_orchestrator: Optional[Orchestrator] = None
+_orchestrator: Orchestrator | None = None
 
 
 def _get_orchestrator() -> Orchestrator:
@@ -46,7 +44,7 @@ def _get_orchestrator() -> Orchestrator:
     return _orchestrator
 
 
-def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+def _verify_ownership(current_user: dict[str, Any], requested_user_id: str) -> str:
     """Ensure the authenticated user only ever queries as themselves."""
     authenticated_user_id = current_user["user_id"]
     if requested_user_id != authenticated_user_id:
@@ -64,11 +62,11 @@ def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> s
 class UserQuery(BaseModel):
     """Inbound user query payload."""
     user_id: str = Field(..., min_length=1, max_length=128, description="Unique user identifier")
-    session_id: Optional[str] = Field(None, description="Optional session id for multi-turn")
+    session_id: str | None = Field(None, description="Optional session id for multi-turn")
     query: str = Field(..., min_length=1, max_length=10_000, description="Natural language query")
-    context: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Extra context")
+    context: dict[str, Any] | None = Field(default_factory=dict, description="Extra context")
     stream: bool = Field(default=False, description="Request streaming response")
-    model: Optional[str] = Field("default", description="Agent / model variant to invoke")
+    model: str | None = Field("default", description="Agent / model variant to invoke")
 
     class Config:
         json_schema_extra = {
@@ -85,30 +83,30 @@ class QueryRequest(BaseModel):
     """Inbound query payload for /query endpoint."""
     query: str = Field(..., min_length=1, max_length=10_000)
     user_id: str = Field(..., min_length=1, max_length=128, description="Unique user identifier")
-    session_id: Optional[str] = Field(None, description="Optional session identifier")
+    session_id: str | None = Field(None, description="Optional session identifier")
 
 
 class QueryResponse(BaseModel):
     """Response payload for /query endpoint."""
-    query: Optional[str] = None
-    response: Optional[str] = None
+    query: str | None = None
+    response: str | None = None
     status: str
-    message: Optional[str] = None
-    data: Optional[Dict[str, Any]] = None
-    confidence: Optional[float] = None
-    sources: Optional[List[str]] = None
-    agent_type: Optional[str] = None
+    message: str | None = None
+    data: dict[str, Any] | None = None
+    confidence: float | None = None
+    sources: list[str] | None = None
+    agent_type: str | None = None
 
 
 class LegacyChatRequest(BaseModel):
     """Inbound payload for legacy /chat endpoints."""
-    message: Optional[str] = Field(
+    message: str | None = Field(
         None,
         min_length=1,
         max_length=10_000,
         description="Preferred frontend field for user input",
     )
-    query: Optional[str] = Field(
+    query: str | None = Field(
         None,
         min_length=1,
         max_length=10_000,
@@ -120,7 +118,7 @@ class LegacyChatRequest(BaseModel):
         max_length=128,
         description="Unique user identifier",
     )
-    conversation_id: Optional[str] = Field(
+    conversation_id: str | None = Field(
         None,
         description="Optional conversation/session identifier",
     )
@@ -137,11 +135,11 @@ class LegacyChatRequest(BaseModel):
 
 class OrchestrationResponse(BaseModel):
     """Normalized response payload for query/chat endpoints."""
-    answer: Optional[str] = None
-    agents_used: List[str] = Field(default_factory=list)
+    answer: str | None = None
+    agents_used: list[str] = Field(default_factory=list)
     confidence: float = 0.0
-    sources: List[str] = Field(default_factory=list)
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    sources: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class StreamChunk(BaseModel):
@@ -150,20 +148,20 @@ class StreamChunk(BaseModel):
     chunk_id: int
     content: str
     done: bool = False
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: dict[str, Any] | None = None
 
 
 class SystemResponse(BaseModel):
     """Structured query response."""
     query_id: str
     status: str = Field(..., description="success | processing | failed")
-    answer: Optional[str] = None
-    data: Optional[Dict[str, Any]] = None
-    confidence: Optional[confloat(ge=0.0, le=1.0)] = None
-    sources: Optional[List[str]] = None
-    agent_type: Optional[str] = None
-    latency_ms: Optional[float] = None
-    error: Optional[str] = None
+    answer: str | None = None
+    data: dict[str, Any] | None = None
+    confidence: confloat(ge=0.0, le=1.0) | None = None
+    sources: list[str] | None = None
+    agent_type: str | None = None
+    latency_ms: float | None = None
+    error: str | None = None
 
     class Config:
         json_schema_extra = {
@@ -184,8 +182,8 @@ class QueryStatus(BaseModel):
     query_id: str
     status: str
     created_at: str
-    completed_at: Optional[str] = None
-    error: Optional[str] = None
+    completed_at: str | None = None
+    error: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -199,14 +197,14 @@ class QueryStatus(BaseModel):
 
 import json as _json  # local alias, avoids clashing with the `import json` inside _dispatch_to_agent
 
-_query_store_fallback: Dict[str, Dict[str, Any]] = {}
+_query_store_fallback: dict[str, dict[str, Any]] = {}
 _QUERY_STORE_TTL_SECONDS = 3600
 
 
-async def _store_query(request: Request, query_id: str, payload: Dict[str, Any]) -> None:
+async def _store_query(request: Request, query_id: str, payload: dict[str, Any]) -> None:
     entry = {
         "status": "processing",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         **payload,
     }
     redis_client = getattr(request.app.state, "redis", None)
@@ -220,7 +218,7 @@ async def _store_query(request: Request, query_id: str, payload: Dict[str, Any])
         _query_store_fallback[query_id] = entry
 
 
-async def _complete_query(request, query_id: str, result: Dict[str, Any]) -> None:
+async def _complete_query(request, query_id: str, result: dict[str, Any]) -> None:
     redis_client = getattr(request.app.state, "redis", None)
     if redis_client is not None:
         raw = await redis_client.get(f"query_status:{query_id}")
@@ -228,7 +226,7 @@ async def _complete_query(request, query_id: str, result: Dict[str, Any]) -> Non
             return
         entry = _json.loads(raw)
         entry["status"] = result.get("status", "completed")
-        entry["completed_at"] = datetime.now(timezone.utc).isoformat()
+        entry["completed_at"] = datetime.now(UTC).isoformat()
         entry.update(result)
         await redis_client.setex(f"query_status:{query_id}", _QUERY_STORE_TTL_SECONDS, _json.dumps(entry))
     else:
@@ -236,11 +234,11 @@ async def _complete_query(request, query_id: str, result: Dict[str, Any]) -> Non
         if entry is None:
             return
         entry["status"] = result.get("status", "completed")
-        entry["completed_at"] = datetime.now(timezone.utc).isoformat()
+        entry["completed_at"] = datetime.now(UTC).isoformat()
         entry.update(result)
 
 
-async def _get_query_entry(request: Request, query_id: str) -> Optional[Dict[str, Any]]:
+async def _get_query_entry(request: Request, query_id: str) -> dict[str, Any] | None:
     redis_client = getattr(request.app.state, "redis", None)
     if redis_client is not None:
         raw = await redis_client.get(f"query_status:{query_id}")
@@ -253,13 +251,13 @@ async def _get_query_entry(request: Request, query_id: str) -> Optional[Dict[str
 # ---------------------------------------------------------------------------
 
 
-def _retrieve_context_chunks(request: Request, query_text: str, limit: int = 3) -> List[str]:
+def _retrieve_context_chunks(request: Request, query_text: str, limit: int = 3) -> list[str]:
     """Best-effort Weaviate retrieval. Returns empty list when unavailable."""
     weaviate_client = getattr(request.app.state, "weaviate", None)
     if weaviate_client is None or not hasattr(weaviate_client, "query"):
         return []
 
-    chunks: List[str] = []
+    chunks: list[str] = []
     fields = ["title", "content", "text", "source"]
 
     for collection in ("MarketDocuments", "NewsDocuments"):
@@ -333,7 +331,7 @@ async def _run_agent_completion(agent_type: AgentType, user_query: str) -> tuple
     return answer.strip(), agent_type.value, result.confidence
 
 
-async def _dispatch_to_agent(query_text: str, query_id: str, redis_client, request: Request) -> Dict[str, Any]:
+async def _dispatch_to_agent(query_text: str, query_id: str, redis_client, request: Request) -> dict[str, Any]:
     """Dispatch a user query to keyword-routed agent, with Groq fallback."""
     import json
     settings = get_settings()
@@ -419,8 +417,8 @@ async def _dispatch_to_agent(query_text: str, query_id: str, redis_client, reque
 async def post_query(
     body: QueryRequest,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Dict[str, Any]:
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
     user_id = _verify_ownership(current_user, body.user_id)
     user_query = body.query
     logger.info("orchestration_layer.routing_query user_id=%s query=%s", user_id, user_query[:120])
@@ -458,8 +456,8 @@ async def post_query(
 async def post_chat(
     body: LegacyChatRequest,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Dict[str, Any]:
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
     """Alias for /query to support legacy/current frontend code."""
     uid = _verify_ownership(current_user, body.user_id)
     query_text = body.message or body.query
@@ -479,7 +477,7 @@ async def post_chat(
         ).inc()
         logger.exception("orchestration_layer.chat_failed user_id=%s", uid)
         raise
-    
+
     return {
         "answer": result.get("response"),
         "agents_used": list(result.get("agent_results", {}).keys()),
@@ -500,7 +498,7 @@ async def post_chat(
 async def post_chat_stream(
     body: LegacyChatRequest,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamChunk:
     """Alias for /query/stream."""
     uid = _verify_ownership(current_user, body.user_id)
@@ -529,7 +527,7 @@ async def post_chat_stream(
 async def post_query_stream(
     body: UserQuery,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamChunk:
     uid = _verify_ownership(current_user, body.user_id)
     query_id = f"q_{uuid.uuid4()}"
@@ -566,7 +564,7 @@ async def post_query_stream(
 async def get_query_status(
     query_id: str,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> QueryStatus:
     entry = await _get_query_entry(request, query_id)
     if entry is None:

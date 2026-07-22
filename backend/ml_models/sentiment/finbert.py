@@ -15,19 +15,17 @@ Features:
 
 from __future__ import annotations
 
-import copy
 import json
 import logging
 import os
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import mlflow
 import mlflow.transformers
 import numpy as np
-import pandas as pd
 import torch
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import Dataset
 from transformers import (
     AutoModelForSequenceClassification,
     AutoTokenizer,
@@ -41,14 +39,14 @@ logger = logging.getLogger(__name__)
 _DEFAULT_MODEL_NAME = "ProsusAI/finbert"
 
 # FinBERT label mapping (ProsusAI/finbert convention)
-_LABEL_MAP: Dict[int, str] = {0: "positive", 1: "negative", 2: "neutral"}
-_LABEL_MAP_INV: Dict[str, int] = {v: k for k, v in _LABEL_MAP.items()}
+_LABEL_MAP: dict[int, str] = {0: "positive", 1: "negative", 2: "neutral"}
+_LABEL_MAP_INV: dict[str, int] = {v: k for k, v in _LABEL_MAP.items()}
 
 # Normalized score mapping: positive=1.0, neutral=0.5, negative=0.0
-_SCORE_MAP: Dict[str, float] = {"positive": 1.0, "neutral": 0.5, "negative": 0.0}
+_SCORE_MAP: dict[str, float] = {"positive": 1.0, "neutral": 0.5, "negative": 0.0}
 
 # Financial aspects to detect for aspect-based sentiment
-_FINANCIAL_ASPECTS: List[str] = [
+_FINANCIAL_ASPECTS: list[str] = [
     "revenue",
     "earnings",
     "profit",
@@ -71,7 +69,7 @@ _FINANCIAL_ASPECTS: List[str] = [
 # Aspect Extraction Utilities
 # ---------------------------------------------------------------------------
 
-_ASPECT_PATTERNS: Dict[str, re.Pattern] = {
+_ASPECT_PATTERNS: dict[str, re.Pattern] = {
     aspect: re.compile(
         r"\b(" + aspect + r"[a-z]*)\b",
         re.IGNORECASE,
@@ -82,7 +80,7 @@ _ASPECT_PATTERNS: Dict[str, re.Pattern] = {
 
 def _extract_sentences_with_aspect(
     text: str, aspect: str
-) -> List[str]:
+) -> list[str]:
     """Return sentences from *text* that mention *aspect*."""
     pattern = _ASPECT_PATTERNS[aspect]
     sentences = re.split(r"(?<=[.!?])\s+", text)
@@ -99,8 +97,8 @@ class SentimentDataset(Dataset):
 
     def __init__(
         self,
-        texts: List[str],
-        labels: List[int],
+        texts: list[str],
+        labels: list[int],
         tokenizer: Any,
         max_length: int = 512,
     ) -> None:
@@ -116,7 +114,7 @@ class SentimentDataset(Dataset):
     def __len__(self) -> int:
         return len(self.labels)
 
-    def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
+    def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
         item = {key: val[idx] for key, val in self.encodings.items()}
         item["labels"] = self.labels[idx]
         return item
@@ -143,8 +141,8 @@ class FinBERTSentimentAnalyzer:
     def __init__(
         self,
         model_name: str = _DEFAULT_MODEL_NAME,
-        device: Optional[str] = None,
-        mlflow_experiment: Optional[str] = None,
+        device: str | None = None,
+        mlflow_experiment: str | None = None,
         max_length: int = 512,
     ) -> None:
         """Initialize the analyzer.
@@ -181,7 +179,7 @@ class FinBERTSentimentAnalyzer:
     # Core Analysis
     # ------------------------------------------------------------------
 
-    def analyze(self, text: str) -> Dict[str, Any]:
+    def analyze(self, text: str) -> dict[str, Any]:
         """Analyse sentiment of a single piece of financial text.
 
         Parameters
@@ -237,7 +235,7 @@ class FinBERTSentimentAnalyzer:
             "probabilities": probabilities,
         }
 
-    def analyze_batch(self, texts: List[str]) -> List[Dict[str, Any]]:
+    def analyze_batch(self, texts: list[str]) -> list[dict[str, Any]]:
         """Analyse sentiment for a batch of texts.
 
         Parameters
@@ -267,7 +265,7 @@ class FinBERTSentimentAnalyzer:
             logits = outputs.logits
             probs = torch.softmax(logits, dim=-1).cpu().numpy()
 
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
         for i in range(len(texts)):
             p = probs[i]
             label_idx = int(np.argmax(p))
@@ -293,9 +291,9 @@ class FinBERTSentimentAnalyzer:
 
     def aggregate_sentiment(
         self,
-        texts: List[str],
-        weights: Optional[List[float]] = None,
-    ) -> Dict[str, Any]:
+        texts: list[str],
+        weights: list[float] | None = None,
+    ) -> dict[str, Any]:
         """Compute aggregate sentiment statistics over a collection of texts.
 
         Parameters
@@ -367,7 +365,7 @@ class FinBERTSentimentAnalyzer:
     # Aspect-Based Sentiment
     # ------------------------------------------------------------------
 
-    def extract_aspect_sentiment(self, text: str) -> Dict[str, Dict[str, Any]]:
+    def extract_aspect_sentiment(self, text: str) -> dict[str, dict[str, Any]]:
         """Extract per-aspect sentiment from a longer financial text.
 
         Splits the text into sentences, groups them by financial aspect,
@@ -387,7 +385,7 @@ class FinBERTSentimentAnalyzer:
         if not text or not text.strip():
             return {}
 
-        results: Dict[str, Dict[str, Any]] = {}
+        results: dict[str, dict[str, Any]] = {}
         for aspect in _FINANCIAL_ASPECTS:
             sentences = _extract_sentences_with_aspect(text, aspect)
             if not sentences:
@@ -410,18 +408,18 @@ class FinBERTSentimentAnalyzer:
 
     def fine_tune(
         self,
-        texts: List[str],
-        labels: List[str],
-        val_texts: Optional[List[str]] = None,
-        val_labels: Optional[List[str]] = None,
-        output_dir: Optional[str] = None,
+        texts: list[str],
+        labels: list[str],
+        val_texts: list[str] | None = None,
+        val_labels: list[str] | None = None,
+        output_dir: str | None = None,
         epochs: int = 3,
         batch_size: int = 8,
         learning_rate: float = 2e-5,
         warmup_ratio: float = 0.1,
         weight_decay: float = 0.01,
-        mlflow_run_name: Optional[str] = None,
-    ) -> Dict[str, float]:
+        mlflow_run_name: str | None = None,
+    ) -> dict[str, float]:
         """Fine-tune the classification head on custom labelled data.
 
         Parameters
@@ -497,7 +495,7 @@ class FinBERTSentimentAnalyzer:
         )
 
         # Compute metrics function
-        def compute_metrics(eval_pred: Any) -> Dict[str, float]:
+        def compute_metrics(eval_pred: Any) -> dict[str, float]:
             from sklearn.metrics import accuracy_score, f1_score
 
             logits, labels = eval_pred
@@ -539,7 +537,7 @@ class FinBERTSentimentAnalyzer:
         train_result = trainer.train()
 
         # Evaluate
-        metrics: Dict[str, float] = {}
+        metrics: dict[str, float] = {}
         if eval_dataset is not None:
             eval_results = trainer.evaluate()
             metrics.update(eval_results)
@@ -586,7 +584,7 @@ class FinBERTSentimentAnalyzer:
         logger.info("Sentiment model saved to %s", path)
 
     @classmethod
-    def load(cls, path: str, device: Optional[str] = None) -> "FinBERTSentimentAnalyzer":
+    def load(cls, path: str, device: str | None = None) -> FinBERTSentimentAnalyzer:
         """Load a saved model.
 
         Parameters
@@ -601,7 +599,7 @@ class FinBERTSentimentAnalyzer:
         FinBERTSentimentAnalyzer
         """
         meta_path = os.path.join(path, "meta.json")
-        meta: Dict[str, Any] = {}
+        meta: dict[str, Any] = {}
         if os.path.exists(meta_path):
             with open(meta_path) as f:
                 meta = json.load(f)

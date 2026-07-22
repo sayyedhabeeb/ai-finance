@@ -4,7 +4,6 @@ Standalone service, no dependency on other project services.
 """
 import logging
 from datetime import date, timedelta
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -80,8 +79,8 @@ async def save_expense(db_pool, expense: dict) -> dict:
 async def search_expenses(
     db_pool,
     user_id: str,
-    query: Optional[str] = None,
-    category: Optional[str] = None,
+    query: str | None = None,
+    category: str | None = None,
     days_back: int = 90,
     limit: int = 50,
 ) -> list:

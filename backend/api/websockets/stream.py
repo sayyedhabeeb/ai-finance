@@ -4,7 +4,6 @@ import asyncio
 import json
 import logging
 import time
-from typing import Optional
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
@@ -43,7 +42,7 @@ def _load_metrics():
         return noop, noop, noop
 
 
-async def _authenticate_ws(websocket: WebSocket) -> Optional[str]:
+async def _authenticate_ws(websocket: WebSocket) -> str | None:
     """Return the authenticated websocket user id, or None.
 
     Browsers cannot set custom headers (``x-api-key`` / ``Authorization``)
@@ -161,7 +160,7 @@ async def websocket_stream(websocket: WebSocket, session_id: str):
         while True:
             try:
                 raw = await asyncio.wait_for(websocket.receive_text(), timeout=300.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 await websocket.send_json({"action": "keepalive"})
                 continue
 
@@ -192,7 +191,7 @@ async def websocket_stream(websocket: WebSocket, session_id: str):
                 start = time.perf_counter()
                 model_inference_count.labels(model_name="financial_analyst").inc()
                 last_chunk = None
-                stream_error: Optional[str] = None
+                stream_error: str | None = None
                 try:
                     async for chunk in _generate_agent_stream(
                         query_text,

@@ -1,10 +1,10 @@
-from typing import List, Dict, Any
-from decimal import Decimal
+from typing import Any
+
 
 class RiskEngine:
-    def analyze_portfolio_risk(self, holdings: List[Dict[str, Any]], allocation: Dict[str, Any]) -> List[str]:
+    def analyze_portfolio_risk(self, holdings: list[dict[str, Any]], allocation: dict[str, Any]) -> list[str]:
         warnings = []
-        
+
         if not holdings:
             return ["No holdings found to analyze risk."]
 
@@ -27,11 +27,11 @@ class RiskEngine:
         # 3. Cash reserve weakness (Placeholder logic)
         # If cash is less than 5% of portfolio
         # In a real app, we'd check the cash balance in the account
-        
+
         # 4. Volatility concentration
         # (Would need historical data per holding)
-        
+
         if not warnings:
             warnings.append("Portfolio risk levels appear balanced across monitored metrics.")
-            
+
         return warnings

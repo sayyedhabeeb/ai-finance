@@ -1,10 +1,7 @@
 """Document Chunking Service — transforms OCR text into semantic chunks."""
 
-import json
 import logging
-import re
-from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -26,9 +23,9 @@ class DocumentChunkingService:
     def chunk_bill_text(
         self,
         ocr_text: str,
-        extracted_data: Dict[str, Any],
-        document_metadata: Dict[str, Any],
-    ) -> List[Dict[str, Any]]:
+        extracted_data: dict[str, Any],
+        document_metadata: dict[str, Any],
+    ) -> list[dict[str, Any]]:
         """
         Create semantic chunks from bill OCR text.
 
@@ -151,9 +148,9 @@ class DocumentChunkingService:
 
     def chunk_csv_expenses(
         self,
-        parsed_rows: List[Dict[str, Any]],
-        document_metadata: Dict[str, Any],
-    ) -> List[Dict[str, Any]]:
+        parsed_rows: list[dict[str, Any]],
+        document_metadata: dict[str, Any],
+    ) -> list[dict[str, Any]]:
         """
         Create chunks from parsed CSV expense data.
 
@@ -228,9 +225,9 @@ class DocumentChunkingService:
     def chunk_bank_statement(
         self,
         ocr_text: str,
-        extracted_data: Dict[str, Any],
-        document_metadata: Dict[str, Any],
-    ) -> List[Dict[str, Any]]:
+        extracted_data: dict[str, Any],
+        document_metadata: dict[str, Any],
+    ) -> list[dict[str, Any]]:
         """
         Create chunks from bank statement OCR.
 
@@ -324,11 +321,11 @@ class DocumentChunkingService:
 
     def create_chunks(
         self,
-        content: str | Dict[str, Any],
+        content: str | dict[str, Any],
         document_type: str,
-        extracted_data: Dict[str, Any],
-        document_metadata: Dict[str, Any],
-    ) -> List[Dict[str, Any]]:
+        extracted_data: dict[str, Any],
+        document_metadata: dict[str, Any],
+    ) -> list[dict[str, Any]]:
         """
         Route to appropriate chunking strategy based on document type.
 
@@ -364,8 +361,8 @@ class DocumentChunkingService:
         self,
         text: str,
         document_type: str,
-        document_metadata: Dict[str, Any],
-    ) -> List[Dict[str, Any]]:
+        document_metadata: dict[str, Any],
+    ) -> list[dict[str, Any]]:
         """Generic text chunking fallback."""
         chunks = []
         lines = text.split("\n")

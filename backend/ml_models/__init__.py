@@ -14,7 +14,7 @@ platform:
 
 from __future__ import annotations
 
-from backend.ml_models.model_registry import ModelRegistry, ModelInfo
+from backend.ml_models.model_registry import ModelInfo, ModelRegistry
 
 __all__ = [
     "ModelRegistry",

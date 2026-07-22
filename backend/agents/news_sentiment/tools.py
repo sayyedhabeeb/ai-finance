@@ -6,13 +6,10 @@ using FinBERT, extracting events, and assessing their market impact.
 
 from __future__ import annotations
 
-import math
-import re
 from datetime import datetime, timedelta
-from typing import Any, Optional
+from typing import Any
 
 from langchain_core.tools import tool
-
 
 # ============================================================
 # News Fetcher
@@ -21,7 +18,7 @@ from langchain_core.tools import tool
 @tool
 def news_fetcher(
     query: str,
-    tickers: Optional[list[str]] = None,
+    tickers: list[str] | None = None,
     days_back: int = 7,
     max_articles: int = 20,
 ) -> dict[str, Any]:
@@ -243,10 +240,9 @@ def _finbert_sentiment(text: str) -> dict[str, Any]:
     """
     from transformers import pipeline
 
-    from backend.services.ml_model_store import FINBERT_MODEL_DIR
-
     # Use a module-level variable for caching the pipeline
     import backend.agents.news_sentiment.tools as tools_module
+    from backend.services.ml_model_store import FINBERT_MODEL_DIR
     if not hasattr(tools_module, "_finbert_pipeline"):
         if not (FINBERT_MODEL_DIR / "config.json").exists():
             raise FileNotFoundError(f"FinBERT artifact not found at {FINBERT_MODEL_DIR}")

@@ -7,11 +7,9 @@ all adapted for the Indian market.
 
 from __future__ import annotations
 
-import math
-from typing import Any, Optional
+from typing import Any
 
 from langchain_core.tools import tool
-
 
 # ============================================================
 # Portfolio Optimizer
@@ -23,7 +21,7 @@ def portfolio_optimizer(
     covariance_matrix: dict[str, dict[str, float]],
     strategy: str = "mean_variance",
     risk_free_rate: float = 0.07,
-    constraints: Optional[dict[str, Any]] = None,
+    constraints: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Optimize portfolio weights using the specified strategy.
 
@@ -589,7 +587,7 @@ def tax_loss_harvester(
     if not holdings:
         return {"error": "No holdings provided"}
 
-    from datetime import datetime, date
+    from datetime import date, datetime
 
     if current_date:
         ref_date = datetime.strptime(current_date, "%Y-%m-%d").date()

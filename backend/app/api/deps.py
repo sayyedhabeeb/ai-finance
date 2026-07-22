@@ -6,7 +6,8 @@ from typing import Any
 
 from fastapi import Header, HTTPException, Request, status
 
-from backend.config.settings import Settings, get_settings as _get_settings
+from backend.config.settings import Settings
+from backend.config.settings import get_settings as _get_settings
 
 
 def get_settings() -> Settings:

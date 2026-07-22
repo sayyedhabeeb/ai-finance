@@ -12,9 +12,10 @@ and descriptive docstrings for auto-generated documentation.
 
 from __future__ import annotations
 
-from datetime import date as date_type, datetime
+from datetime import date as date_type
+from datetime import datetime
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import (
@@ -24,7 +25,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-
 
 # ============================================================
 # Enumerations
@@ -185,7 +185,7 @@ class AgentMessage(BaseModel):
         default_factory=dict,
         description="Arbitrary key-value metadata attached by the sender.",
     )
-    parent_message_id: Optional[UUID] = Field(
+    parent_message_id: UUID | None = Field(
         default=None,
         description="References the message this is replying to, if any.",
     )
@@ -225,7 +225,7 @@ class AgentTask(BaseModel):
         le=10,
         description="Priority 1 (highest) to 10 (lowest).",
     )
-    deadline: Optional[datetime] = Field(
+    deadline: datetime | None = Field(
         default=None,
         description="Optional deadline after which the task is considered stale.",
     )
@@ -274,7 +274,7 @@ class AgentResult(BaseModel):
         ge=0.0,
         description="Wall-clock seconds the agent spent processing.",
     )
-    error: Optional[str] = Field(
+    error: str | None = Field(
         default=None,
         description="Non-fatal error or warning message encountered during processing.",
     )
@@ -312,7 +312,7 @@ class AgentError(BaseModel):
         min_length=1,
         description="Human-readable error description.",
     )
-    stack_trace: Optional[str] = Field(
+    stack_trace: str | None = Field(
         default=None,
         description="Full Python traceback string for debugging.",
     )
@@ -345,42 +345,42 @@ class StockInfo(BaseModel):
         max_length=20,
         description="Ticker symbol, e.g. ``RELIANCE`` or ``AAPL``.",
     )
-    name: Optional[str] = Field(
+    name: str | None = Field(
         default=None,
         description="Full legal name of the listed entity.",
     )
-    exchange: Optional[str] = Field(
+    exchange: str | None = Field(
         default=None,
         description="Primary listing exchange, e.g. ``NSE``, ``BSE``, ``NYSE``.",
     )
-    sector: Optional[str] = Field(
+    sector: str | None = Field(
         default=None,
         description="GICS sector classification.",
     )
-    industry: Optional[str] = Field(
+    industry: str | None = Field(
         default=None,
         description="GICS sub-industry classification.",
     )
-    market_cap: Optional[float] = Field(
+    market_cap: float | None = Field(
         default=None,
         ge=0.0,
         description="Market capitalisation in the portfolio's base currency.",
     )
-    pe_ratio: Optional[float] = Field(
+    pe_ratio: float | None = Field(
         default=None,
         description="Trailing price-to-earnings ratio.",
     )
-    book_value: Optional[float] = Field(
+    book_value: float | None = Field(
         default=None,
         ge=0.0,
         description="Per-share book value.",
     )
-    dividend_yield: Optional[float] = Field(
+    dividend_yield: float | None = Field(
         default=None,
         ge=0.0,
         description="Annualised dividend yield as a fraction (0.02 = 2 %).",
     )
-    isin: Optional[str] = Field(
+    isin: str | None = Field(
         default=None,
         min_length=12,
         max_length=12,
@@ -407,7 +407,7 @@ class MarketDataPoint(BaseModel):
     low: float = Field(gt=0.0, description="Lowest price during the interval.")
     close: float = Field(gt=0.0, description="Closing price (last trade of the interval).")
     volume: int = Field(ge=0, description="Total shares / contracts traded.")
-    vwap: Optional[float] = Field(
+    vwap: float | None = Field(
         default=None,
         ge=0.0,
         description="Volume-weighted average price.",
@@ -481,37 +481,37 @@ class FinancialMetrics(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     symbol: str = Field(min_length=1, description="Ticker symbol.")
-    revenue: Optional[float] = Field(
+    revenue: float | None = Field(
         default=None,
         description="Total revenue for the period.",
     )
-    net_income: Optional[float] = Field(
+    net_income: float | None = Field(
         default=None,
         description="Net profit after tax.",
     )
-    ebitda: Optional[float] = Field(
+    ebitda: float | None = Field(
         default=None,
         description="Earnings before interest, taxes, depreciation & amortisation.",
     )
-    roe: Optional[float] = Field(
+    roe: float | None = Field(
         default=None,
         description="Return on equity (0.15 = 15 %).",
     )
-    roa: Optional[float] = Field(
+    roa: float | None = Field(
         default=None,
         description="Return on assets (0.10 = 10 %).",
     )
-    debt_to_equity: Optional[float] = Field(
+    debt_to_equity: float | None = Field(
         default=None,
         ge=0.0,
         description="Debt-to-equity ratio.",
     )
-    current_ratio: Optional[float] = Field(
+    current_ratio: float | None = Field(
         default=None,
         gt=0.0,
         description="Current assets / current liabilities.",
     )
-    free_cash_flow: Optional[float] = Field(
+    free_cash_flow: float | None = Field(
         default=None,
         description="Free cash flow for the period.",
     )
@@ -658,53 +658,53 @@ class RiskMetrics(BaseModel):
 
     model_config = ConfigDict(frozen=False, extra="forbid")
 
-    var_95: Optional[float] = Field(
+    var_95: float | None = Field(
         default=None,
         description="Value-at-risk at 95 % confidence (positive number = loss).",
     )
-    var_99: Optional[float] = Field(
+    var_99: float | None = Field(
         default=None,
         description="Value-at-risk at 99 % confidence.",
     )
-    cvar_95: Optional[float] = Field(
+    cvar_95: float | None = Field(
         default=None,
         description="Conditional VaR (expected shortfall) at 95 % confidence.",
     )
-    cvar_99: Optional[float] = Field(
+    cvar_99: float | None = Field(
         default=None,
         description="Conditional VaR (expected shortfall) at 99 % confidence.",
     )
-    volatility: Optional[float] = Field(
+    volatility: float | None = Field(
         default=None,
         ge=0.0,
         description="Annualised portfolio volatility (standard deviation of returns).",
     )
-    max_drawdown: Optional[float] = Field(
+    max_drawdown: float | None = Field(
         default=None,
         le=0.0,
         description="Maximum observed drawdown as a fraction (−0.25 = −25 %).",
     )
-    sharpe_ratio: Optional[float] = Field(
+    sharpe_ratio: float | None = Field(
         default=None,
         description="Annualised Sharpe ratio.",
     )
-    sortino_ratio: Optional[float] = Field(
+    sortino_ratio: float | None = Field(
         default=None,
         description="Sortino ratio (downside-deviation denominator).",
     )
-    treynor_ratio: Optional[float] = Field(
+    treynor_ratio: float | None = Field(
         default=None,
         description="Treynor ratio (beta denominator).",
     )
-    beta: Optional[float] = Field(
+    beta: float | None = Field(
         default=None,
         description="Portfolio beta w.r.t. benchmark.",
     )
-    correlation_matrix: Optional[dict[str, dict[str, float]]] = Field(
+    correlation_matrix: dict[str, dict[str, float]] | None = Field(
         default=None,
         description="Symbol→Symbol→Pearson correlation. Symmetric matrix.",
     )
-    sector_concentration: Optional[dict[str, float]] = Field(
+    sector_concentration: dict[str, float] | None = Field(
         default=None,
         description="Sector→Herfindahl-style concentration weight.",
     )
@@ -905,7 +905,7 @@ class RAGDocument(BaseModel):
             "and any additional key-value pairs."
         ),
     )
-    embedding: Optional[list[float]] = Field(
+    embedding: list[float] | None = Field(
         default=None,
         description="Pre-computed embedding vector (dimension depends on the model).",
     )
@@ -937,7 +937,7 @@ class RAGChunk(BaseModel):
         ge=0,
         description="Ordinal position of this chunk within the parent document.",
     )
-    embedding: Optional[list[float]] = Field(
+    embedding: list[float] | None = Field(
         default=None,
         description="Embedding vector for this chunk.",
     )
@@ -999,11 +999,11 @@ class MarketRAGQuery(BaseModel):
         min_length=1,
         description="Natural-language query string.",
     )
-    tickers: Optional[list[str]] = Field(
+    tickers: list[str] | None = Field(
         default=None,
         description="Optional list of ticker symbols to scope the search.",
     )
-    date_range: Optional[tuple[date_type, date_type]] = Field(
+    date_range: tuple[date_type, date_type] | None = Field(
         default=None,
         description="Optional (start, end) date filter.",
     )
@@ -1128,7 +1128,7 @@ class ConversationContext(BaseModel):
         default_factory=list,
         description="Ordered history of all messages in this session.",
     )
-    current_intent: Optional[str] = Field(
+    current_intent: str | None = Field(
         default=None,
         description="The system's best guess at the user's current intent.",
     )
@@ -1153,13 +1153,13 @@ class UserProfile(BaseModel):
 
     user_id: str = Field(min_length=1, description="Unique user identifier.")
     name: str = Field(default="", description="Display name.")
-    age: Optional[int] = Field(
+    age: int | None = Field(
         default=None,
         ge=0,
         le=150,
         description="User's age in years.",
     )
-    income_range: Optional[str] = Field(
+    income_range: str | None = Field(
         default=None,
         description="Income bracket label, e.g. ``10L-25L``, ``25L-50L``, ``>$200K``.",
     )
@@ -1167,7 +1167,7 @@ class UserProfile(BaseModel):
         default=RiskLevel.MEDIUM,
         description="Assessed or self-reported risk profile.",
     )
-    investment_style: Optional[str] = Field(
+    investment_style: str | None = Field(
         default=None,
         description="Style label: ``value``, ``growth``, ``balanced``, "
         "``conservative``, ``aggressive``.",
@@ -1313,7 +1313,7 @@ class UserQuery(BaseModel):
         default=QueryType.GENERAL,
         description="Classified query type for agent routing.",
     )
-    intent: Optional[str] = Field(
+    intent: str | None = Field(
         default=None,
         description="Fine-grained intent label from the classifier, "
         "e.g. ``compare_stocks``.",

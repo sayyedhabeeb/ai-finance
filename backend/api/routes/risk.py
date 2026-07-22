@@ -11,9 +11,8 @@ analytics just by changing the id in the URL.
 """
 
 import logging
-import time
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -35,26 +34,26 @@ class RiskMetricsResponse(BaseModel):
     computed_at: str
     portfolio_volatility_annual: float
     portfolio_volatility_daily: float
-    sharpe_ratio: Optional[float] = None
-    sortino_ratio: Optional[float] = None
+    sharpe_ratio: float | None = None
+    sortino_ratio: float | None = None
     max_drawdown: float
     var_95: float
     cvar_95: float
-    beta: Optional[float] = None
-    alpha_annual: Optional[float] = None
-    information_ratio: Optional[float] = None
-    tracking_error: Optional[float] = None
-    calmar_ratio: Optional[float] = None
+    beta: float | None = None
+    alpha_annual: float | None = None
+    information_ratio: float | None = None
+    tracking_error: float | None = None
+    calmar_ratio: float | None = None
     skewness: float
     kurtosis: float
 
 
 class StressTestRequest(BaseModel):
-    scenarios: Optional[List[str]] = Field(
+    scenarios: list[str] | None = Field(
         None,
         description="Pre-defined scenarios. Defaults to standard set if not provided.",
     )
-    custom_shocks: Optional[Dict[str, float]] = Field(
+    custom_shocks: dict[str, float] | None = Field(
         None,
         description="Custom symbol -> shock_pct, e.g. {'AAPL': -20.0}",
     )
@@ -65,30 +64,30 @@ class StressTestResult(BaseModel):
     scenario: str
     portfolio_loss: float
     portfolio_loss_pct: float
-    worst_holding: Optional[str] = None
-    worst_holding_loss: Optional[float] = None
-    details: Dict[str, Any]
+    worst_holding: str | None = None
+    worst_holding_loss: float | None = None
+    details: dict[str, Any]
 
 
 class StressTestResponse(BaseModel):
     user_id: str
     computed_at: str
-    results: List[StressTestResult]
+    results: list[StressTestResult]
 
 
 class AnomalyRecord(BaseModel):
     detected_at: str
     anomaly_type: str
-    symbol: Optional[str] = None
+    symbol: str | None = None
     description: str
     severity: str  # low, medium, high, critical
-    value: Optional[float] = None
-    expected_range: Optional[Dict[str, float]] = None
+    value: float | None = None
+    expected_range: dict[str, float] | None = None
 
 
 class AnomaliesResponse(BaseModel):
     user_id: str
-    anomalies: List[AnomalyRecord]
+    anomalies: list[AnomalyRecord]
     total_count: int
 
 
@@ -96,7 +95,7 @@ class AnomaliesResponse(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+def _verify_ownership(current_user: dict[str, Any], requested_user_id: str) -> str:
     """Ensure the authenticated user only ever views their own risk data."""
     authenticated_user_id = current_user["user_id"]
     if requested_user_id != authenticated_user_id:
@@ -135,7 +134,7 @@ STANDARD_SCENARIOS = [
     },
 ]
 
-SECTOR_MAP: Dict[str, List[str]] = {
+SECTOR_MAP: dict[str, list[str]] = {
     "technology": ["AAPL", "MSFT", "GOOGL", "NVDA", "META", "TSLA"],
     "financials": ["JPM", "BAC", "GS", "WFC", "MS"],
     "healthcare": ["JNJ", "UNH", "PFE", "ABBV", "MRK"],
@@ -149,7 +148,7 @@ SECTOR_MAP: Dict[str, List[str]] = {
 }
 
 
-def _compute_risk_metrics(returns: np.ndarray, risk_free_rate: float = 0.045) -> Dict[str, float]:
+def _compute_risk_metrics(returns: np.ndarray, risk_free_rate: float = 0.045) -> dict[str, float]:
     """Compute a comprehensive suite of risk metrics from daily returns."""
     if len(returns) < 2:
         raise ValueError("Need at least 2 data points to compute risk metrics")
@@ -177,10 +176,11 @@ def _compute_risk_metrics(returns: np.ndarray, risk_free_rate: float = 0.045) ->
     var_95 = float(sorted_returns[var_idx])
     cvar_95 = float(np.mean(sorted_returns[: var_idx + 1]))
 
-    skewness = float(0.0)
-    kurtosis = float(0.0)
+    skewness = 0.0
+    kurtosis = 0.0
     if std_daily > 0 and len(returns) > 3:
-        from scipy.stats import skew as calc_skew, kurtosis as calc_kurtosis
+        from scipy.stats import kurtosis as calc_kurtosis
+        from scipy.stats import skew as calc_skew
         skewness = float(calc_skew(returns, bias=False))
         kurtosis = float(calc_kurtosis(returns, bias=False, fisher=True))
 
@@ -197,10 +197,10 @@ def _compute_risk_metrics(returns: np.ndarray, risk_free_rate: float = 0.045) ->
     }
 
 
-def _detect_anomalies(holdings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _detect_anomalies(holdings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Detect anomalies in holdings using simple statistical rules."""
     anomalies = []
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     for h in holdings:
         symbol = h["symbol"]
@@ -246,7 +246,7 @@ def _detect_anomalies(holdings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 async def get_risk_metrics(
     user_id: str,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> RiskMetricsResponse:
     uid = _verify_ownership(current_user, user_id)
     db = getattr(request.app.state, "db", None)
@@ -282,7 +282,7 @@ async def get_risk_metrics(
 
     if rows:
         from collections import defaultdict
-        prices: Dict[str, List[float]] = defaultdict(list)
+        prices: dict[str, list[float]] = defaultdict(list)
         for r in rows:
             prices[r["symbol"]].append(float(r["close"]))
 
@@ -309,7 +309,7 @@ async def get_risk_metrics(
 
     return RiskMetricsResponse(
         user_id=uid,
-        computed_at=datetime.now(timezone.utc).isoformat(),
+        computed_at=datetime.now(UTC).isoformat(),
         beta=metrics.pop("beta", None),
         alpha_annual=metrics.pop("alpha_annual", None),
         information_ratio=metrics.pop("information_ratio", None),
@@ -328,7 +328,7 @@ async def stress_test(
     user_id: str,
     body: StressTestRequest,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StressTestResponse:
     uid = _verify_ownership(current_user, user_id)
     db = getattr(request.app.state, "db", None)
@@ -353,18 +353,18 @@ async def stress_test(
         float(h.get("market_value", 0) or 0) for h in holdings
     )
 
-    symbol_values: Dict[str, float] = {
+    symbol_values: dict[str, float] = {
         h["symbol"]: float(h.get("market_value", 0) or 0) for h in holdings
     }
 
-    symbol_to_sector: Dict[str, str] = {}
+    symbol_to_sector: dict[str, str] = {}
     for sector, tickers in SECTOR_MAP.items():
         for t in tickers:
             symbol_to_sector[t] = sector
 
     custom_shocks = body.custom_shocks or {}
 
-    results: List[StressTestResult] = []
+    results: list[StressTestResult] = []
     scenarios = [s for s in STANDARD_SCENARIOS if s["name"] in (body.scenarios or [s["name"]])]
 
     for scenario in scenarios:
@@ -401,7 +401,7 @@ async def stress_test(
 
     return StressTestResponse(
         user_id=uid,
-        computed_at=datetime.now(timezone.utc).isoformat(),
+        computed_at=datetime.now(UTC).isoformat(),
         results=results,
     )
 
@@ -414,7 +414,7 @@ async def stress_test(
 async def get_anomalies(
     user_id: str,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> AnomaliesResponse:
     uid = _verify_ownership(current_user, user_id)
     db = getattr(request.app.state, "db", None)

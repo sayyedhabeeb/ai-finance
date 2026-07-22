@@ -10,13 +10,14 @@ from __future__ import annotations
 import logging
 import re
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 
 from backend.rag.embeddings.embedder import EmbeddingService
 from backend.rag.market.weaviate_client import MarketWeaviateClient
-from backend.rag.models import RetrievalResult, RetrievalResponse
+from backend.rag.models import RetrievalResponse, RetrievalResult
 
 logger = logging.getLogger(__name__)
 

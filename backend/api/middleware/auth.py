@@ -6,7 +6,8 @@ import hmac
 import json
 import logging
 import time
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
 from fastapi import HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -22,7 +23,7 @@ RATE_LIMIT_REQUESTS = 100
 RATE_LIMIT_WINDOW_S = 60
 SESSION_TOKEN_TTL_SECONDS = 365 * 24 * 60 * 60  # 1 year
 
-_API_KEYS: Dict[str, Dict[str, str]] = {
+_API_KEYS: dict[str, dict[str, str]] = {
     "dev-key-aifin-001": {"user_id": "usr_dev_001", "role": "admin", "tier": "premium"},
     "dev-key-aifin-002": {"user_id": "usr_dev_002", "role": "user", "tier": "standard"},
 }
@@ -41,7 +42,7 @@ def _base64url_decode(s: str) -> bytes:
     return base64.urlsafe_b64decode(s)
 
 
-def encode_jwt(payload: Dict[str, Any], expires_in_seconds: int = SESSION_TOKEN_TTL_SECONDS) -> str:
+def encode_jwt(payload: dict[str, Any], expires_in_seconds: int = SESSION_TOKEN_TTL_SECONDS) -> str:
     now = int(time.time())
     full_payload = {
         **payload,
@@ -60,7 +61,7 @@ def encode_jwt(payload: Dict[str, Any], expires_in_seconds: int = SESSION_TOKEN_
     return f"{header_b64}.{payload_b64}.{signature_b64}"
 
 
-def decode_jwt(token: str) -> Dict[str, Any]:
+def decode_jwt(token: str) -> dict[str, Any]:
     try:
         parts = token.split(".")
         if len(parts) != 3:
@@ -120,7 +121,7 @@ async def _check_rate_limit(request: Request, user_id: str) -> None:
         )
 
 
-async def get_current_user(request: Request) -> Dict[str, Any]:
+async def get_current_user(request: Request) -> dict[str, Any]:
     api_key = request.headers.get(API_KEY_HEADER)
     if api_key:
         key_info = _API_KEYS.get(api_key)
@@ -138,7 +139,7 @@ async def get_current_user(request: Request) -> Dict[str, Any]:
             "auth_method": "api_key",
         }
 
-    credentials: Optional[HTTPAuthorizationCredentials] = await security_scheme(request)
+    credentials: HTTPAuthorizationCredentials | None = await security_scheme(request)
     if credentials and credentials.scheme.lower() == "bearer":
         payload = decode_jwt(credentials.credentials)
         user_id = payload.get("sub")
@@ -164,7 +165,7 @@ async def get_current_user(request: Request) -> Dict[str, Any]:
 
 
 def require_role(*roles: str) -> Callable:
-    async def role_checker(request: Request) -> Dict[str, Any]:
+    async def role_checker(request: Request) -> dict[str, Any]:
         user = await get_current_user(request)
         if user.get("role") not in roles:
             raise HTTPException(

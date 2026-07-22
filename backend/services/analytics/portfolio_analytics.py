@@ -10,10 +10,11 @@ Calculates comprehensive analytics:
 """
 
 import logging
-import numpy as np
+from datetime import datetime
 from decimal import Decimal
-from typing import Dict, List, Any, Optional, Tuple
-from datetime import datetime, timedelta
+from typing import Any
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ class PortfolioAnalytics:
     def __init__(self, db):
         self.db = db
 
-    async def calculate_comprehensive_analytics(self, user_id: str) -> Dict[str, Any]:
+    async def calculate_comprehensive_analytics(self, user_id: str) -> dict[str, Any]:
         """
         Calculate all portfolio analytics in one call.
         Returns: comprehensive analytics object ready for API response.
@@ -140,7 +141,7 @@ class PortfolioAnalytics:
             "timestamp": datetime.utcnow().isoformat(),
         }
 
-    async def _get_holdings_with_cost_basis(self, user_id: str) -> List[Dict[str, Any]]:
+    async def _get_holdings_with_cost_basis(self, user_id: str) -> list[dict[str, Any]]:
         """Fetch holdings with complete cost basis info."""
         rows = await self.db.fetch_all(
             """
@@ -155,7 +156,7 @@ class PortfolioAnalytics:
         )
         return [dict(row) for row in rows]
 
-    async def _get_transactions_history(self, user_id: str) -> List[Dict[str, Any]]:
+    async def _get_transactions_history(self, user_id: str) -> list[dict[str, Any]]:
         """Fetch complete transaction history."""
         rows = await self.db.fetch_all(
             """
@@ -169,7 +170,7 @@ class PortfolioAnalytics:
         )
         return [dict(row) for row in rows]
 
-    async def _get_price_history(self, user_id: str) -> Dict[str, List[Tuple[str, Decimal]]]:
+    async def _get_price_history(self, user_id: str) -> dict[str, list[tuple[str, Decimal]]]:
         """Fetch historical price data for volatility calculation."""
         holdings = await self._get_holdings_with_cost_basis(user_id)
         symbols = [h["symbol"] for h in holdings]
@@ -191,7 +192,7 @@ class PortfolioAnalytics:
 
         return price_history
 
-    async def _calculate_realized_gains(self, transactions: List[Dict[str, Any]]) -> Decimal:
+    async def _calculate_realized_gains(self, transactions: list[dict[str, Any]]) -> Decimal:
         """Calculate realized gains from sell transactions."""
         realized_gain = Decimal("0.00")
 
@@ -228,7 +229,7 @@ class PortfolioAnalytics:
 
         return realized_gain
 
-    def _calculate_diversification_score(self, weights: List[float]) -> float:
+    def _calculate_diversification_score(self, weights: list[float]) -> float:
         """
         Diversification score: 0 (concentrated) to 1 (perfectly diversified).
         Based on effective number of holdings.
@@ -247,7 +248,7 @@ class PortfolioAnalytics:
         diversification = (n_eff - 1) / (max_n - 1) if max_n > 1 else 0.0
         return max(0.0, min(1.0, diversification))
 
-    def _calculate_concentration_score(self, weights: List[float]) -> float:
+    def _calculate_concentration_score(self, weights: list[float]) -> float:
         """
         Concentration score: inverse of diversification.
         0 = well-diversified, 1 = highly concentrated.
@@ -255,7 +256,7 @@ class PortfolioAnalytics:
         diversification = self._calculate_diversification_score(weights)
         return 1.0 - diversification
 
-    def _calculate_hhi(self, weights: List[float]) -> float:
+    def _calculate_hhi(self, weights: list[float]) -> float:
         """Herfindahl-Hirschman Index: concentration measure."""
         return sum(w**2 for w in weights)
 
@@ -271,8 +272,8 @@ class PortfolioAnalytics:
             return "Very high concentration (risk)"
 
     async def _calculate_portfolio_volatility(
-        self, user_id: str, price_history: Dict[str, List[Tuple[str, Decimal]]]
-    ) -> Optional[float]:
+        self, user_id: str, price_history: dict[str, list[tuple[str, Decimal]]]
+    ) -> float | None:
         """Calculate annualized portfolio volatility from returns."""
         if not price_history:
             return None
@@ -304,8 +305,8 @@ class PortfolioAnalytics:
         return float(annual_vol)
 
     async def _calculate_portfolio_beta(
-        self, user_id: str, weights: List[float], symbols: List[str]
-    ) -> Optional[float]:
+        self, user_id: str, weights: list[float], symbols: list[str]
+    ) -> float | None:
         """
         Approximate portfolio beta.
         For simplicity: take median of symbol betas (if available),
@@ -316,7 +317,7 @@ class PortfolioAnalytics:
         # TODO: Fetch historical correlations with benchmark (SPY)
         return 1.0  # Default market beta
 
-    async def _calculate_max_drawdown(self, user_id: str) -> Optional[float]:
+    async def _calculate_max_drawdown(self, user_id: str) -> float | None:
         """Calculate maximum drawdown from portfolio snapshots."""
         snapshots = await self.db.fetch_all(
             """
@@ -344,7 +345,7 @@ class PortfolioAnalytics:
 
         return max_dd if max_dd > 0 else None
 
-    def _rate_risk(self, volatility: Optional[float]) -> str:
+    def _rate_risk(self, volatility: float | None) -> str:
         """Rate portfolio risk based on volatility."""
         if volatility is None:
             return "Unknown"
@@ -357,7 +358,7 @@ class PortfolioAnalytics:
         else:
             return "Very High"
 
-    def _empty_analytics(self) -> Dict[str, Any]:
+    def _empty_analytics(self) -> dict[str, Any]:
         """Return empty analytics structure."""
         return {
             "valuation": {

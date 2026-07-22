@@ -10,10 +10,8 @@ Supports both local MLflow and remote MLflow server (e.g., Databricks, self-host
 import logging
 import os
 import tempfile
-import time
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from datetime import UTC, datetime
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -50,15 +48,15 @@ class MLflowTracker:
 
     def __init__(
         self,
-        tracking_uri: Optional[str] = None,
-        artifact_root: Optional[str] = None,
+        tracking_uri: str | None = None,
+        artifact_root: str | None = None,
         experiment_prefix: str = "aifb",
     ):
         self._tracking_uri = tracking_uri or MLFLOW_TRACKING_URI
         self._artifact_root = artifact_root or ARTIFACT_ROOT
         self._experiment_prefix = experiment_prefix
         self._client = None
-        self._active_run_id: Optional[str] = None
+        self._active_run_id: str | None = None
 
     # ------------------------------------------------------------------
     # Lazy MLflow import & client initialisation
@@ -94,9 +92,9 @@ class MLflowTracker:
     def start_experiment(
         self,
         experiment_name: str,
-        run_name: Optional[str] = None,
-        tags: Optional[Dict[str, str]] = None,
-        description: Optional[str] = None,
+        run_name: str | None = None,
+        tags: dict[str, str] | None = None,
+        description: str | None = None,
     ):
         """
         Context manager that starts an MLflow run.
@@ -131,7 +129,7 @@ class MLflowTracker:
         default_tags = {
             "platform": "ai_financial_brain",
             "version": "1.0.0",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         if tags:
             default_tags.update(tags)
@@ -149,14 +147,14 @@ class MLflowTracker:
     def _clear_active_run(self) -> None:
         self._active_run_id = None
 
-    def get_active_run_id(self) -> Optional[str]:
+    def get_active_run_id(self) -> str | None:
         return self._active_run_id
 
     # ------------------------------------------------------------------
     # Logging methods (must be called inside start_experiment context)
     # ------------------------------------------------------------------
 
-    def log_params(self, params: Dict[str, Any]) -> None:
+    def log_params(self, params: dict[str, Any]) -> None:
         """Log multiple parameters to the active run."""
         self._ensure_mlflow()
         for key, value in params.items():
@@ -167,12 +165,12 @@ class MLflowTracker:
         self._ensure_mlflow()
         self._mlflow.log_param(key, value)
 
-    def log_metrics(self, metrics: Dict[str, float], step: Optional[int] = None) -> None:
+    def log_metrics(self, metrics: dict[str, float], step: int | None = None) -> None:
         """Log multiple metrics to the active run."""
         self._ensure_mlflow()
         self._mlflow.log_metrics(metrics, step=step)
 
-    def log_metric(self, key: str, value: float, step: Optional[int] = None) -> None:
+    def log_metric(self, key: str, value: float, step: int | None = None) -> None:
         """Log a single metric."""
         self._ensure_mlflow()
         self._mlflow.log_metric(key, value, step=step)
@@ -181,10 +179,10 @@ class MLflowTracker:
         self,
         model: Any,
         artifact_path: str = "model",
-        registered_model: Optional[str] = None,
-        signature: Optional[Any] = None,
-        input_example: Optional[Any] = None,
-    ) -> Dict[str, str]:
+        registered_model: str | None = None,
+        signature: Any | None = None,
+        input_example: Any | None = None,
+    ) -> dict[str, str]:
         """
         Log a model artifact and optionally register it in the MLflow Model Registry.
 
@@ -199,7 +197,7 @@ class MLflowTracker:
             signature=signature,
             input_example=input_example,
         )
-        result: Dict[str, str] = {"model_uri": model_info.model_uri}
+        result: dict[str, str] = {"model_uri": model_info.model_uri}
 
         if registered_model:
             reg_name = REGISTERED_MODELS.get(registered_model, registered_model)
@@ -216,12 +214,12 @@ class MLflowTracker:
 
         return result
 
-    def log_artifact(self, local_path: str, artifact_path: Optional[str] = None) -> None:
+    def log_artifact(self, local_path: str, artifact_path: str | None = None) -> None:
         """Log a local file or directory as an artifact."""
         self._ensure_mlflow()
         self._mlflow.log_artifact(local_path, artifact_path=artifact_path)
 
-    def log_dict(self, dictionary: Dict[str, Any], artifact_file: str) -> None:
+    def log_dict(self, dictionary: dict[str, Any], artifact_file: str) -> None:
         """Log a dictionary as a JSON artifact."""
         self._ensure_mlflow()
         self._mlflow.log_dict(dictionary, artifact_file)
@@ -240,7 +238,7 @@ class MLflowTracker:
     # Model Registry
     # ------------------------------------------------------------------
 
-    def get_latest_model_version(self, model_name: str) -> Optional[int]:
+    def get_latest_model_version(self, model_name: str) -> int | None:
         """Get the latest version number for a registered model."""
         self._ensure_mlflow()
         reg_name = REGISTERED_MODELS.get(model_name, model_name)
@@ -273,7 +271,7 @@ class MLflowTracker:
         )
         logger.info("Model %s v%s transitioned to %s", reg_name, version, stage)
 
-    def get_model_uri(self, model_name: str, stage: str = "Production") -> Optional[str]:
+    def get_model_uri(self, model_name: str, stage: str = "Production") -> str | None:
         """Construct the model URI for loading a registered model."""
         reg_name = REGISTERED_MODELS.get(model_name, model_name)
         return f"models:/{reg_name}/{stage}"
@@ -284,7 +282,7 @@ class MLflowTracker:
         metric: str,
         top_n: int = 5,
         minimize: bool = True,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Search experiment runs sorted by a specific metric.
 
@@ -316,10 +314,10 @@ class MLflowTracker:
     def autolog_patchtst(
         self,
         model: Any,
-        params: Dict[str, Any],
-        metrics: Dict[str, float],
-        step: Optional[int] = None,
-    ) -> Dict[str, str]:
+        params: dict[str, Any],
+        metrics: dict[str, float],
+        step: int | None = None,
+    ) -> dict[str, str]:
         """
         Convenience method to log a PatchTST training run.
 
@@ -342,9 +340,9 @@ class MLflowTracker:
         self,
         model: Any,
         tokenizer: Any = None,
-        params: Optional[Dict[str, Any]] = None,
-        metrics: Optional[Dict[str, float]] = None,
-    ) -> Dict[str, str]:
+        params: dict[str, Any] | None = None,
+        metrics: dict[str, float] | None = None,
+    ) -> dict[str, str]:
         """
         Convenience method to log a FinBERT fine-tuning run.
 
@@ -377,9 +375,9 @@ class MLflowTracker:
 
     def autolog_garch(
         self,
-        params: Dict[str, Any],
-        metrics: Dict[str, float],
-        forecast_dict: Optional[Dict[str, Any]] = None,
+        params: dict[str, Any],
+        metrics: dict[str, float],
+        forecast_dict: dict[str, Any] | None = None,
     ) -> None:
         """
         Convenience method to log a GARCH volatility model training run.
@@ -409,8 +407,8 @@ class MLflowTracker:
             self,
             tracker: "MLflowTracker",
             experiment_id: str,
-            run_name: Optional[str],
-            tags: Dict[str, str],
+            run_name: str | None,
+            tags: dict[str, str],
         ):
             self._tracker = tracker
             self._experiment_id = experiment_id

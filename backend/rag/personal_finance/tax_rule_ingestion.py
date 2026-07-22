@@ -14,7 +14,6 @@ All data is chunked, embedded, and stored in the personal finance pgvector store
 from __future__ import annotations
 
 import csv
-import io
 import json
 import logging
 from typing import Any
@@ -70,7 +69,7 @@ def _format_tax_slab(slab: dict[str, Any]) -> str:
         f"\nFinancial Year: {slab.get('fy', 'N/A')}",
         f"\nAssessment Year: {slab.get('ay', 'N/A')}",
         f"\nApplicable For: {slab.get('applicable_for', 'Individuals')}",
-        f"\nTax Slabs:",
+        "\nTax Slabs:",
     ]
 
     slabs = slab.get("slabs", [])
@@ -107,7 +106,7 @@ def _format_deduction(deduction: dict[str, Any]) -> str:
 
     eligible = deduction.get("eligible_investments")
     if eligible:
-        parts.append(f"\nEligible Investments/Instruments:")
+        parts.append("\nEligible Investments/Instruments:")
         if isinstance(eligible, list):
             for inv in eligible:
                 parts.append(f"  • {inv}")
@@ -116,7 +115,7 @@ def _format_deduction(deduction: dict[str, Any]) -> str:
 
     conditions = deduction.get("conditions")
     if conditions:
-        parts.append(f"\nConditions:")
+        parts.append("\nConditions:")
         if isinstance(conditions, list):
             for c in conditions:
                 parts.append(f"  • {c}")
@@ -138,7 +137,7 @@ def _format_gst_rule(rule: dict[str, Any]) -> str:
 
     exemptions = rule.get("exemptions")
     if exemptions:
-        parts.append(f"\nExemptions:")
+        parts.append("\nExemptions:")
         if isinstance(exemptions, list):
             for ex in exemptions:
                 parts.append(f"  • {ex}")
@@ -354,7 +353,7 @@ class TaxRuleIngestionPipeline:
         ``"sections"``, ``"deductions"``, ``"slabs"``, ``"gst_rules"``,
         ``"capital_gains"``.
         """
-        with open(file_path, "r", encoding="utf-8") as f:
+        with open(file_path, encoding="utf-8") as f:
             data = json.load(f)
 
         total = 0
@@ -382,7 +381,7 @@ class TaxRuleIngestionPipeline:
         data_type:
             One of ``"sections"``, ``"deductions"``, ``"slabs"``, ``"gst_rules"``.
         """
-        with open(file_path, "r", encoding="utf-8") as f:
+        with open(file_path, encoding="utf-8") as f:
             reader = csv.DictReader(f)
             rows = list(reader)
 

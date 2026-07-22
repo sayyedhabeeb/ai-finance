@@ -22,7 +22,7 @@ import logging
 import os
 import pickle
 import warnings
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -95,8 +95,8 @@ class ModelExplainer:
     def __init__(
         self,
         model: Any,
-        background_data: Optional[pd.DataFrame] = None,
-        model_type: Optional[str] = None,
+        background_data: pd.DataFrame | None = None,
+        model_type: str | None = None,
         nsamples: int = 200,
         link: str = "identity",
         max_evals: int = 500,
@@ -126,8 +126,8 @@ class ModelExplainer:
         self.link = link
         self.max_evals = max_evals
         self.background_data = background_data
-        self._explainer: Optional[shap.Explainer] = None
-        self._feature_names: Optional[List[str]] = None
+        self._explainer: shap.Explainer | None = None
+        self._feature_names: list[str] | None = None
 
         # Build explainer if background data is provided
         if background_data is not None:
@@ -219,7 +219,7 @@ class ModelExplainer:
     def explain_prediction(
         self,
         input_data: pd.DataFrame,
-        background_data: Optional[pd.DataFrame] = None,
+        background_data: pd.DataFrame | None = None,
     ) -> shap.Explanation:
         """Compute SHAP values for a set of inputs.
 
@@ -285,9 +285,9 @@ class ModelExplainer:
     def generate_feature_importance_report(
         self,
         X: pd.DataFrame,
-        background_data: Optional[pd.DataFrame] = None,
-        top_n: Optional[int] = None,
-    ) -> Dict[str, Any]:
+        background_data: pd.DataFrame | None = None,
+        top_n: int | None = None,
+    ) -> dict[str, Any]:
         """Generate a comprehensive feature importance report.
 
         Parameters
@@ -377,10 +377,10 @@ class ModelExplainer:
 
     def explain_portfolio_allocation(
         self,
-        weights: Dict[str, float],
-        feature_importance: Dict[str, float],
-        returns: Optional[pd.DataFrame] = None,
-    ) -> Dict[str, Any]:
+        weights: dict[str, float],
+        feature_importance: dict[str, float],
+        returns: pd.DataFrame | None = None,
+    ) -> dict[str, Any]:
         """Explain portfolio allocation decisions based on feature importance.
 
         Parameters
@@ -422,7 +422,7 @@ class ModelExplainer:
         effective_n = float(1.0 / hhi) if hhi > 0 else 0.0
 
         # --- Allocation contribution (assume features may contain ticker prefixes) ---
-        allocation_contribution: Dict[str, float] = {}
+        allocation_contribution: dict[str, float] = {}
         for ticker in tickers:
             # Look for features related to this ticker
             matching_importance = 0.0
@@ -443,7 +443,7 @@ class ModelExplainer:
                 }
 
         # --- Risk attribution ---
-        risk_attribution: Dict[str, Any] = {}
+        risk_attribution: dict[str, Any] = {}
         if returns is not None:
             available_tickers = [t for t in tickers if t in returns.columns]
             if available_tickers:
@@ -467,7 +467,7 @@ class ModelExplainer:
             ]
             total_contrib = sum(contributions)
             if total_contrib > 0:
-                alignment: Dict[str, float] = {}
+                alignment: dict[str, float] = {}
                 for ticker, v in allocation_contribution.items():
                     alignment[ticker] = v["importance_weighted_contribution"] / total_contrib
             else:
@@ -505,7 +505,7 @@ class ModelExplainer:
         self,
         explanation: shap.Explanation,
         plot_type: str = "summary",
-        save_path: Optional[str] = None,
+        save_path: str | None = None,
         max_display: int = 20,
         dpi: int = 150,
     ) -> bytes:
@@ -594,9 +594,9 @@ class ModelExplainer:
     def plot_feature_importance(
         self,
         X: pd.DataFrame,
-        background_data: Optional[pd.DataFrame] = None,
+        background_data: pd.DataFrame | None = None,
         top_n: int = 15,
-        save_path: Optional[str] = None,
+        save_path: str | None = None,
         dpi: int = 150,
     ) -> bytes:
         """Generate a bar chart of feature importance.
@@ -703,7 +703,7 @@ class ModelExplainer:
         logger.info("Model explainer config saved to %s", path)
 
     @classmethod
-    def load(cls, path: str, model: Any) -> "ModelExplainer":
+    def load(cls, path: str, model: Any) -> ModelExplainer:
         """Load explainer configuration.
 
         Parameters

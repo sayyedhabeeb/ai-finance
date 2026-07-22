@@ -10,13 +10,13 @@ import json
 import logging
 import os
 import shutil
-import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 import numpy as np
 
@@ -69,7 +69,7 @@ class RetrainDecision:
     performance_drop_pct: float = 0.0
     days_since_retrain: float = 0.0
     num_predictions: int = 0
-    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 @dataclass
@@ -80,18 +80,18 @@ class RetrainResult:
     champion_version: str = ""
     challenger_version: str = ""
     promotion: PromotionResult = PromotionResult.NOT_PROMOTED
-    training_metrics: Dict[str, float] = field(default_factory=dict)
-    validation_metrics: Dict[str, float] = field(default_factory=dict)
-    champion_metrics: Dict[str, float] = field(default_factory=dict)
-    improvement: Dict[str, float] = field(default_factory=dict)
+    training_metrics: dict[str, float] = field(default_factory=dict)
+    validation_metrics: dict[str, float] = field(default_factory=dict)
+    champion_metrics: dict[str, float] = field(default_factory=dict)
+    improvement: dict[str, float] = field(default_factory=dict)
     training_time_s: float = 0.0
     started_at: str = ""
     completed_at: str = ""
-    error: Optional[str] = None
-    artifact_path: Optional[str] = None
-    mlflow_run_id: Optional[str] = None
+    error: str | None = None
+    artifact_path: str | None = None
+    mlflow_run_id: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "model_name": self.model_name,
             "status": self.status.value,
@@ -153,8 +153,8 @@ class RetrainingPipeline:
         self.ab_test_duration_hours = ab_test_duration_hours
 
         # Training function registry — maps model_name -> training callable
-        self._trainers: Dict[str, Callable] = {}
-        self._model_metadata: Dict[str, Dict[str, Any]] = {}
+        self._trainers: dict[str, Callable] = {}
+        self._model_metadata: dict[str, dict[str, Any]] = {}
         self._load_metadata()
 
     # ------------------------------------------------------------------
@@ -174,7 +174,7 @@ class RetrainingPipeline:
         with open(meta_path, "w") as f:
             json.dump(self._model_metadata, f, indent=2, default=str)
 
-    def _get_model_meta(self, model_name: str) -> Dict[str, Any]:
+    def _get_model_meta(self, model_name: str) -> dict[str, Any]:
         """Get metadata for a specific model."""
         if model_name not in self._model_metadata:
             self._model_metadata[model_name] = {
@@ -216,8 +216,8 @@ class RetrainingPipeline:
     async def check_retraining_needed(
         self,
         model_name: str,
-        drift_report: Optional[Any] = None,
-        perf_report: Optional[Any] = None,
+        drift_report: Any | None = None,
+        perf_report: Any | None = None,
     ) -> RetrainDecision:
         """
         Determine if a model needs retraining based on:
@@ -235,7 +235,7 @@ class RetrainingPipeline:
             RetrainDecision with should_retrain flag and reasoning.
         """
         meta = self._get_model_meta(model_name)
-        reasons: List[str] = []
+        reasons: list[str] = []
 
         # 1. Check drift severity
         drift_severity = "none"
@@ -264,7 +264,7 @@ class RetrainingPipeline:
         last_retrained = meta.get("last_retrained")
         if last_retrained:
             last_dt = datetime.fromisoformat(last_retrained)
-            days_since = (datetime.now(timezone.utc) - last_dt).total_seconds() / 86400
+            days_since = (datetime.now(UTC) - last_dt).total_seconds() / 86400
             if days_since > RETRAINING_TRIGGERS["days_since_last_retrain"]:
                 reasons.append(
                     f"days since retrain: {days_since:.0f} > {RETRAINING_TRIGGERS['days_since_last_retrain']}"
@@ -305,8 +305,8 @@ class RetrainingPipeline:
     async def retrain_model(
         self,
         model_name: str,
-        reference_data: Optional[Any] = None,
-        training_params: Optional[Dict[str, Any]] = None,
+        reference_data: Any | None = None,
+        training_params: dict[str, Any] | None = None,
     ) -> RetrainResult:
         """
         Execute a full retraining run for a model.
@@ -326,7 +326,7 @@ class RetrainingPipeline:
             model_name=model_name,
             status=RetrainStatus.RUNNING,
             champion_version=meta["champion_version"],
-            started_at=datetime.now(timezone.utc).isoformat(),
+            started_at=datetime.now(UTC).isoformat(),
         )
 
         # Create artifact directory for this run
@@ -386,7 +386,7 @@ class RetrainingPipeline:
 
             result.training_time_s = time.time() - start
             result.status = RetrainStatus.COMPLETED
-            result.completed_at = datetime.now(timezone.utc).isoformat()
+            result.completed_at = datetime.now(UTC).isoformat()
 
             logger.info(
                 "Retraining completed for %s: version=%s, time=%.1fs",
@@ -396,7 +396,7 @@ class RetrainingPipeline:
         except Exception as exc:
             result.status = RetrainStatus.FAILED
             result.error = str(exc)
-            result.completed_at = datetime.now(timezone.utc).isoformat()
+            result.completed_at = datetime.now(UTC).isoformat()
             result.training_time_s = time.time() - start
             logger.exception("Retraining failed for %s", model_name)
 
@@ -410,7 +410,7 @@ class RetrainingPipeline:
         self,
         model_name: str,
         challenger_result: RetrainResult,
-        validation_data: Optional[Tuple[Any, Any]] = None,
+        validation_data: tuple[Any, Any] | None = None,
     ) -> RetrainResult:
         """
         Validate a challenger model against the current champion.
@@ -437,7 +437,7 @@ class RetrainingPipeline:
         challenger_metrics = challenger_result.training_metrics or challenger_result.validation_metrics
 
         # Compute improvement
-        improvement: Dict[str, float] = {}
+        improvement: dict[str, float] = {}
         for metric_name, challenger_val in challenger_metrics.items():
             champion_val = champion_metrics.get(metric_name)
             if champion_val is not None and champion_val != 0:
@@ -493,7 +493,7 @@ class RetrainingPipeline:
         meta["champion_version"] = result.challenger_version
         meta["champion_path"] = result.artifact_path
         meta["champion_metrics"] = result.training_metrics
-        meta["last_retrained"] = datetime.now(timezone.utc).isoformat()
+        meta["last_retrained"] = datetime.now(UTC).isoformat()
         meta["total_retrains"] = meta.get("total_retrains", 0) + 1
         meta["predictions_since_retrain"] = 0
 
@@ -524,9 +524,9 @@ class RetrainingPipeline:
         self,
         model_name: str,
         challenger_result: RetrainResult,
-        traffic_pct: Optional[float] = None,
-        duration_hours: Optional[int] = None,
-    ) -> Dict[str, Any]:
+        traffic_pct: float | None = None,
+        duration_hours: int | None = None,
+    ) -> dict[str, Any]:
         """
         Set up shadow-mode A/B testing for a challenger model.
 
@@ -544,9 +544,9 @@ class RetrainingPipeline:
             "challenger_version": challenger_result.challenger_version,
             "champion_version": meta["champion_version"],
             "traffic_pct": traffic,
-            "started_at": datetime.now(timezone.utc).isoformat(),
+            "started_at": datetime.now(UTC).isoformat(),
             "ends_at": (
-                datetime.now(timezone.utc)
+                datetime.now(UTC)
                 .replace(hour=0, minute=0, second=0, microsecond=0)
                 .isoformat()
             ),
@@ -569,7 +569,7 @@ class RetrainingPipeline:
 
         return ab_config
 
-    def get_ab_test_results(self, model_name: str) -> Optional[Dict[str, Any]]:
+    def get_ab_test_results(self, model_name: str) -> dict[str, Any] | None:
         """Get the current A/B test configuration and results for a model."""
         meta = self._get_model_meta(model_name)
         config = meta.get("ab_test_config")
@@ -577,13 +577,13 @@ class RetrainingPipeline:
             return config
         return None
 
-    def end_ab_test(self, model_name: str, promote_challenger: bool = False) -> Dict[str, Any]:
+    def end_ab_test(self, model_name: str, promote_challenger: bool = False) -> dict[str, Any]:
         """End an A/B test and optionally promote the challenger."""
         meta = self._get_model_meta(model_name)
         config = meta.get("ab_test_config", {})
 
         meta["ab_test_active"] = False
-        meta["ab_test_ended"] = datetime.now(timezone.utc).isoformat()
+        meta["ab_test_ended"] = datetime.now(UTC).isoformat()
         self._save_metadata()
 
         result = {
@@ -591,7 +591,7 @@ class RetrainingPipeline:
             "challenger_version": config.get("challenger_version"),
             "champion_version": config.get("champion_version"),
             "promoted": promote_challenger,
-            "ended_at": datetime.now(timezone.utc).isoformat(),
+            "ended_at": datetime.now(UTC).isoformat(),
         }
 
         logger.info("A/B test ended for %s: promote=%s", model_name, promote_challenger)
@@ -614,10 +614,10 @@ class RetrainingPipeline:
     async def run_full_pipeline(
         self,
         model_name: str,
-        drift_report: Optional[Any] = None,
-        perf_report: Optional[Any] = None,
-        reference_data: Optional[Any] = None,
-        validation_data: Optional[Tuple[Any, Any]] = None,
+        drift_report: Any | None = None,
+        perf_report: Any | None = None,
+        reference_data: Any | None = None,
+        validation_data: tuple[Any, Any] | None = None,
     ) -> RetrainResult:
         """
         Run the complete retraining pipeline:
@@ -718,7 +718,7 @@ class RetrainingPipeline:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _placeholder_train(model_name: str, artifact_dir: Path) -> Dict[str, float]:
+    def _placeholder_train(model_name: str, artifact_dir: Path) -> dict[str, float]:
         """Generate placeholder training metrics when no trainer is registered."""
         metrics = {
             "train_loss": 0.045,
@@ -732,7 +732,7 @@ class RetrainingPipeline:
             json.dump({
                 "model_name": model_name,
                 "metrics": metrics,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
             }, f, indent=2)
         return metrics
 
@@ -741,7 +741,7 @@ class RetrainingPipeline:
         model_name: str,
         X: Any,
         y: Any,
-    ) -> Dict[str, float]:
+    ) -> dict[str, float]:
         """Evaluate on provided data — placeholder returns synthetic metrics."""
         return {
             "val_loss": 0.048,

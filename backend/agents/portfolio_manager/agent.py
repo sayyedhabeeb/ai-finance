@@ -12,9 +12,8 @@ Black-Litterman views, India sector limits, and STCG/LTCG tax rules.
 
 from __future__ import annotations
 
-import json
 from datetime import date, datetime
-from typing import Any, Optional
+from typing import Any
 
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -30,11 +29,6 @@ from backend.config.schemas import (
     AgentResult,
     AgentTask,
     AgentType,
-    OptimizationStrategy,
-    Portfolio,
-    PortfolioHolding,
-    PortfolioOptimizationResult,
-    RebalancingAction,
 )
 
 logger = structlog.get_logger(__name__)
@@ -174,7 +168,7 @@ comparison.
         """Inner execution with tool orchestration and LLM reasoning."""
         # Hydrate context with real user data supplied by the orchestrator.
         context = dict(task.context)
-        
+
         # Check for real holdings from orchestrator injection
         if "user_holdings" in context and context["user_holdings"]:
             context["holdings"] = context["user_holdings"]
@@ -183,7 +177,7 @@ comparison.
                 for key in ["quantity", "buy_price", "current_price", "market_value"]:
                     if key in h and h[key] is not None:
                         h[key] = float(h[key])
-        
+
         if "holdings" not in context or not context["holdings"]:
             logger.info(
                 "portfolio_agent.empty_state",
@@ -206,7 +200,7 @@ comparison.
                     "model": self._llm_model,
                 },
             )
-        
+
         task.context = context
 
         context_str = self._format_context(task.context)
@@ -323,8 +317,8 @@ comparison.
         expected_returns: dict[str, float],
         covariance_matrix: dict[str, dict[str, float]],
         strategy: str = "mean_variance",
-        risk_free_rate: Optional[float] = None,
-        sector_limits: Optional[dict[str, float]] = None,
+        risk_free_rate: float | None = None,
+        sector_limits: dict[str, float] | None = None,
     ) -> dict[str, Any]:
         """Optimise portfolio with India-specific constraints.
 
@@ -421,7 +415,7 @@ comparison.
         self,
         holdings: list[dict[str, Any]],
         current_prices: dict[str, float],
-        reference_date: Optional[str] = None,
+        reference_date: str | None = None,
     ) -> dict[str, Any]:
         """Identify and recommend tax-loss harvesting opportunities.
 

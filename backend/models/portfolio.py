@@ -1,22 +1,21 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
 
 class Holding(BaseModel):
-    id: Optional[str] = None
+    id: str | None = None
     user_id: str
     symbol: str
     asset_type: str = "equity"
     quantity: Decimal
     buy_price: Decimal
-    current_price: Optional[Decimal] = None
-    market_value: Optional[Decimal] = None
-    sector: Optional[str] = None
-    industry: Optional[str] = None
-    exchange: Optional[str] = None
+    current_price: Decimal | None = None
+    market_value: Decimal | None = None
+    sector: str | None = None
+    industry: str | None = None
+    exchange: str | None = None
 
 
 class HoldingCreate(BaseModel):
@@ -25,15 +24,15 @@ class HoldingCreate(BaseModel):
     asset_type: str = "equity"
     quantity: Decimal = Field(gt=0)
     buy_price: Decimal = Field(gt=0)
-    current_price: Optional[Decimal] = Field(default=None, gt=0)
-    market_value: Optional[Decimal] = None
-    sector: Optional[str] = None
-    industry: Optional[str] = None
-    exchange: Optional[str] = None
+    current_price: Decimal | None = Field(default=None, gt=0)
+    market_value: Decimal | None = None
+    sector: str | None = None
+    industry: str | None = None
+    exchange: str | None = None
 
 
 class Transaction(BaseModel):
-    id: Optional[str] = None
+    id: str | None = None
     user_id: str
     symbol: str
     transaction_type: str

@@ -7,10 +7,9 @@ earnings analysis, and sector comparison.
 from __future__ import annotations
 
 import math
-from typing import Any, Optional
+from typing import Any
 
 from langchain_core.tools import tool
-
 
 # ============================================================
 # Price Analyzer
@@ -171,7 +170,7 @@ def _compute_rsi(prices: list[float], period: int = 14) -> float:
 @tool
 def technical_indicator_calculator(
     prices: list[float],
-    volumes: Optional[list[int]] = None,
+    volumes: list[int] | None = None,
     indicator: str = "all",
 ) -> dict[str, Any]:
     """Calculate a comprehensive set of technical indicators.
@@ -323,7 +322,7 @@ def _compute_ema(prices: list[float], period: int) -> float:
 def earnings_analyzer(
     revenue: list[float],
     net_profit: list[float],
-    quarters: Optional[list[str]] = None,
+    quarters: list[str] | None = None,
     symbol: str = "UNKNOWN",
 ) -> dict[str, Any]:
     """Analyse quarterly earnings trends, margins, and growth rates.

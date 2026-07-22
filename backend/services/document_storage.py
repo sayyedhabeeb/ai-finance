@@ -6,7 +6,7 @@ import os
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ class DocumentStorageService:
         filename: str,
         file_content: bytes,
         document_type: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Store a financial document for a user.
 
@@ -111,7 +111,7 @@ class DocumentStorageService:
             logger.error(f"Failed to store document for user {user_id}: {exc}")
             raise
 
-    def retrieve_document(self, user_id: str, file_id: str) -> Optional[bytes]:
+    def retrieve_document(self, user_id: str, file_id: str) -> bytes | None:
         """
         Retrieve stored document content for a user.
 
@@ -166,7 +166,7 @@ class DocumentStorageService:
             logger.error(f"Failed to delete document for user {user_id}: {exc}")
             return False
 
-    def list_documents(self, user_id: str) -> list[Dict[str, Any]]:
+    def list_documents(self, user_id: str) -> list[dict[str, Any]]:
         """
         List all stored documents for a user.
 

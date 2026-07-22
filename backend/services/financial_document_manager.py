@@ -1,17 +1,17 @@
 """Financial Document Manager — orchestrates document lifecycle."""
 
-import logging
 import hashlib
+import logging
+import os
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from io import BytesIO
+from typing import Any
 from uuid import uuid4
 
 import pdfplumber
 import pytesseract
-import os
 from PIL import Image
-from io import BytesIO
 
 # Configure Tesseract Path on Windows/etc. if provided in environment
 tesseract_path = os.getenv("TESSERACT_PATH")
@@ -19,10 +19,10 @@ if tesseract_path:
     pytesseract.pytesseract.tesseract_cmd = tesseract_path
 
 
-from backend.services.document_storage import DocumentStorageService
-from backend.services.document_chunking import DocumentChunkingService
-from backend.services.expense_service import ExpenseService
 from backend.observability.metrics import OCR_FAILURES_TOTAL, WEAVIATE_QUERY_LATENCY_SECONDS
+from backend.services.document_chunking import DocumentChunkingService
+from backend.services.document_storage import DocumentStorageService
+from backend.services.expense_service import ExpenseService
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ class FinancialDocumentManager:
         user_id: str,
         filename: str,
         file_content: bytes,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Upload and process a financial document.
 
@@ -164,7 +164,7 @@ class FinancialDocumentManager:
         file_id: str,
         file_content: bytes,
         filename: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Extract text from PDF using pdfplumber."""
         try:
             ocr_text = ""
@@ -235,7 +235,7 @@ class FinancialDocumentManager:
         file_id: str,
         file_content: bytes,
         filename: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Extract text from image using pytesseract."""
         try:
             # Extract text using pytesseract
@@ -305,7 +305,7 @@ class FinancialDocumentManager:
         file_content: bytes,
         filename: str,
         file_ext: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Parse CSV or XLSX expense spreadsheet."""
         try:
             import pandas as pd
@@ -374,7 +374,7 @@ class FinancialDocumentManager:
             )
             return {"status": "error", "error": f"Spreadsheet processing failed: {exc}"}
 
-    def _parse_bill_text(self, text: str) -> Dict[str, Any]:
+    def _parse_bill_text(self, text: str) -> dict[str, Any]:
         """Parse OCR bill text to extract structured data."""
         import re
 
@@ -498,9 +498,8 @@ class FinancialDocumentManager:
 
         return data
 
-    def _normalize_spreadsheet_rows(self, df) -> List[Dict[str, Any]]:
+    def _normalize_spreadsheet_rows(self, df) -> list[dict[str, Any]]:
         """Normalize spreadsheet column names and convert to list of dicts."""
-        import pandas as pd
 
         # Common column name mappings
         column_mapping = {
@@ -564,7 +563,7 @@ class FinancialDocumentManager:
         self,
         user_id: str,
         doc_id: str,
-        chunks: List[Dict[str, Any]],
+        chunks: list[dict[str, Any]],
     ) -> int:
         """Save document chunks to database."""
         for chunk in chunks:
@@ -616,7 +615,7 @@ class FinancialDocumentManager:
         self,
         user_id: str,
         chunk_id: str,
-        chunk: Dict[str, Any],
+        chunk: dict[str, Any],
         doc_id: str,
     ) -> None:
         """Index document chunk in Weaviate."""
@@ -626,13 +625,13 @@ class FinancialDocumentManager:
 
         try:
             from backend.rag.financial.weaviate_client import FinancialWeaviateClient
-            
+
             financial_client = FinancialWeaviateClient()
             financial_client._client = self.weaviate
-            
+
             # Extract metadata from chunk
             metadata = chunk.get("metadata", {})
-            
+
             # Insert chunk with proper schema
             financial_client.insert_chunk(
                 user_id=user_id,
@@ -673,7 +672,7 @@ class FinancialDocumentManager:
     async def _save_as_expense(
         self,
         user_id: str,
-        data: Dict[str, Any],
+        data: dict[str, Any],
         file_id: str,
     ) -> None:
         """Save extracted data as an expense entry."""
@@ -683,7 +682,7 @@ class FinancialDocumentManager:
         amount = data.get("amount")
 
         if not amount:
-            logger.warning(f"Skipping expense: no amount found")
+            logger.warning("Skipping expense: no amount found")
             return
 
         category = data.get("category", "uncategorized")

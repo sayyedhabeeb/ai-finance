@@ -15,16 +15,19 @@ by changing an id in the request.
 
 import logging
 import time
-import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from backend.services.portfolio_service import PortfolioService
-from backend.models.portfolio import HoldingCreate, TransactionCreate, PortfolioSummary as NewPortfolioSummary, PortfolioAllocation as NewPortfolioAllocation, PortfolioRisk as NewPortfolioRisk
+
 from backend.api.middleware.auth import get_current_user
+from backend.models.portfolio import HoldingCreate, TransactionCreate
+from backend.models.portfolio import PortfolioAllocation as NewPortfolioAllocation
+from backend.models.portfolio import PortfolioRisk as NewPortfolioRisk
+from backend.models.portfolio import PortfolioSummary as NewPortfolioSummary
+from backend.services.portfolio_service import PortfolioService
 
 logger = logging.getLogger(__name__)
 
@@ -37,16 +40,16 @@ router = APIRouter(prefix="/api/v1/portfolio", tags=["portfolio"])
 
 class HoldingDetail(BaseModel):
     symbol: str
-    name: Optional[str] = None
+    name: str | None = None
     quantity: float
     avg_cost: float
-    current_price: Optional[float] = None
-    current_value: Optional[float] = None
-    unrealised_pnl: Optional[float] = None
-    unrealised_pnl_pct: Optional[float] = None
-    weight: Optional[float] = None
-    sector: Optional[str] = None
-    asset_class: Optional[str] = None
+    current_price: float | None = None
+    current_value: float | None = None
+    unrealised_pnl: float | None = None
+    unrealised_pnl_pct: float | None = None
+    weight: float | None = None
+    sector: str | None = None
+    asset_class: str | None = None
 
 
 class PortfolioSummary(BaseModel):
@@ -54,10 +57,10 @@ class PortfolioSummary(BaseModel):
     name: str
     currency: str
     total_value: float
-    day_change: Optional[float] = None
-    day_change_pct: Optional[float] = None
-    total_return: Optional[float] = None
-    total_return_pct: Optional[float] = None
+    day_change: float | None = None
+    day_change_pct: float | None = None
+    total_return: float | None = None
+    total_return_pct: float | None = None
     holdings_count: int
     last_updated: str
 
@@ -67,22 +70,22 @@ class OptimizationRequest(BaseModel):
         "max_sharpe",
         description="Optimisation objective: max_sharpe, min_variance, max_return, risk_parity",
     )
-    constraints: Optional[Dict[str, Any]] = Field(
+    constraints: dict[str, Any] | None = Field(
         default_factory=dict,
         description="Constraints e.g. max_sector_weight, min_positions",
     )
-    benchmark: Optional[str] = Field("SPY", description="Benchmark ticker")
+    benchmark: str | None = Field("SPY", description="Benchmark ticker")
     lookback_days: int = Field(252, ge=30, le=2520)
 
 
 class OptimizationResult(BaseModel):
     portfolio_id: str
-    optimal_weights: Dict[str, float]
+    optimal_weights: dict[str, float]
     expected_return: float
     expected_volatility: float
     sharpe_ratio: float
     objective_value: float
-    rebalance_trades: List[Dict[str, Any]]
+    rebalance_trades: list[dict[str, Any]]
     computation_time_ms: float
 
 
@@ -92,23 +95,23 @@ class RebalanceRequest(BaseModel):
 
 
 class HoldingUpdate(BaseModel):
-    quantity: Optional[float] = Field(default=None, gt=0)
-    buy_price: Optional[float] = Field(default=None, gt=0)
-    current_price: Optional[float] = Field(default=None, gt=0)
-    asset_type: Optional[str] = None
-    sector: Optional[str] = None
-    industry: Optional[str] = None
-    exchange: Optional[str] = None
+    quantity: float | None = Field(default=None, gt=0)
+    buy_price: float | None = Field(default=None, gt=0)
+    current_price: float | None = Field(default=None, gt=0)
+    asset_type: str | None = None
+    sector: str | None = None
+    industry: str | None = None
+    exchange: str | None = None
 
 
 class RebalanceRecommendation(BaseModel):
     portfolio_id: str
     needs_rebalance: bool
-    current_weights: Dict[str, float]
-    target_weights: Dict[str, float]
-    trades: List[Dict[str, Any]]
-    estimated_tax_impact: Optional[float] = None
-    total_cost: Optional[float] = None
+    current_weights: dict[str, float]
+    target_weights: dict[str, float]
+    trades: list[dict[str, Any]]
+    estimated_tax_impact: float | None = None
+    total_cost: float | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +125,7 @@ async def _get_portfolio_service(request: Request):
     return PortfolioService(db)
 
 
-def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> str:
+def _verify_ownership(current_user: dict[str, Any], requested_user_id: str) -> str:
     """
     Ensure the authenticated user is only ever acting on their own data.
 
@@ -139,7 +142,7 @@ def _verify_ownership(current_user: Dict[str, Any], requested_user_id: str) -> s
     return authenticated_user_id
 
 
-async def _fetch_portfolio(db, user_id: str) -> Optional[Dict[str, Any]]:
+async def _fetch_portfolio(db, user_id: str) -> dict[str, Any] | None:
     row = await db.fetch_one(
         """
         SELECT id, name, currency, total_value, created_at, updated_at
@@ -153,7 +156,7 @@ async def _fetch_portfolio(db, user_id: str) -> Optional[Dict[str, Any]]:
     return dict(row) if row else None
 
 
-async def _fetch_holdings(db, portfolio_id: str) -> List[Dict[str, Any]]:
+async def _fetch_holdings(db, portfolio_id: str) -> list[dict[str, Any]]:
     rows = await db.fetch_all(
         """
         SELECT symbol, quantity, buy_price, market_value, created_at
@@ -166,7 +169,7 @@ async def _fetch_holdings(db, portfolio_id: str) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-SYMBOL_METADATA: Dict[str, Dict[str, str]] = {
+SYMBOL_METADATA: dict[str, dict[str, str]] = {
     "AAPL": {"name": "Apple Inc.", "sector": "Technology", "color": "#3b82f6"},
     "MSFT": {"name": "Microsoft Corp.", "sector": "Technology", "color": "#22c55e"},
     "GOOGL": {"name": "Alphabet Inc.", "sector": "Technology", "color": "#8b5cf6"},
@@ -184,7 +187,7 @@ class PortfolioAllocation(BaseModel):
     name: str
     value: float
     percentage: float
-    color: Optional[str] = None
+    color: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -194,7 +197,7 @@ class PortfolioAllocation(BaseModel):
 @router.post("/holding", summary="Add or update a holding")
 async def add_holding(
     holding: HoldingCreate,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     _verify_ownership(current_user, holding.user_id)
@@ -205,7 +208,7 @@ async def add_holding(
 async def update_holding(
     symbol: str,
     body: HoldingUpdate,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     uid = current_user["user_id"]
@@ -218,7 +221,7 @@ async def update_holding(
 @router.delete("/holding/{symbol}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a holding")
 async def delete_holding(
     symbol: str,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     uid = current_user["user_id"]
@@ -230,7 +233,7 @@ async def delete_holding(
 
 @router.get("/holdings", summary="Get all holdings for a user")
 async def get_all_holdings(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     uid = current_user["user_id"]
@@ -243,7 +246,7 @@ async def get_all_holdings(
 @router.post("/transaction", summary="Record a transaction")
 async def add_transaction(
     tx: TransactionCreate,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     _verify_ownership(current_user, tx.user_id)
@@ -252,7 +255,7 @@ async def add_transaction(
 
 @router.get("/summary", response_model=NewPortfolioSummary, summary="Get portfolio summary")
 async def get_summary(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     uid = current_user["user_id"]
@@ -261,7 +264,7 @@ async def get_summary(
 
 @router.get("/allocation", response_model=NewPortfolioAllocation, summary="Get portfolio allocation")
 async def get_allocation(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     uid = current_user["user_id"]
@@ -270,7 +273,7 @@ async def get_allocation(
 
 @router.get("/risk", response_model=NewPortfolioRisk, summary="Get portfolio risk analytics")
 async def get_risk(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     uid = current_user["user_id"]
@@ -290,7 +293,7 @@ async def get_risk(
 
 @router.get("/analytics", summary="Get comprehensive portfolio analytics")
 async def get_analytics(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     uid = current_user["user_id"]
@@ -299,7 +302,7 @@ async def get_analytics(
 
 @router.get("/snapshots", summary="Get historical portfolio snapshots")
 async def get_snapshots(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     limit: int = 90,
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
@@ -309,12 +312,12 @@ async def get_snapshots(
 
 @router.post("/snapshot", summary="Create a portfolio snapshot")
 async def create_snapshot(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     uid = current_user["user_id"]
     snapshot_id = await service.create_snapshot(uid)
-    return {"snapshot_id": snapshot_id, "timestamp": datetime.now(timezone.utc).isoformat()}
+    return {"snapshot_id": snapshot_id, "timestamp": datetime.now(UTC).isoformat()}
 
 
 # Legacy / specific user endpoints (kept for compatibility but updated to use service)
@@ -327,7 +330,7 @@ async def create_snapshot(
 async def get_portfolio_legacy(
     user_id: str,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ) -> PortfolioSummary:
     uid = _verify_ownership(current_user, user_id)
@@ -342,24 +345,24 @@ async def get_portfolio_legacy(
         day_change=float(summary.daily_change),
         day_change_pct=float(summary.daily_change_pct),
         holdings_count=summary.holdings_count,
-        last_updated=datetime.now(timezone.utc).isoformat(),
+        last_updated=datetime.now(UTC).isoformat(),
     )
 
 
 @router.get(
     "/{user_id}/holdings",
-    response_model=List[HoldingDetail],
+    response_model=list[HoldingDetail],
     summary="Get detailed holdings for a user portfolio (legacy)",
 )
 async def get_holdings_legacy(
     user_id: str,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
-) -> List[HoldingDetail]:
+) -> list[HoldingDetail]:
     uid = _verify_ownership(current_user, user_id)
     holdings = await service.get_holdings(uid)
 
-    details: List[HoldingDetail] = []
+    details: list[HoldingDetail] = []
     total_value = sum(Decimal(h["market_value"]) for h in holdings if h.get("market_value") is not None)
 
     for h in holdings:
@@ -401,7 +404,7 @@ async def optimize_portfolio(
     user_id: str,
     body: OptimizationRequest,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> OptimizationResult:
     uid = _verify_ownership(current_user, user_id)
     db = getattr(request.app.state, "db", None)
@@ -438,7 +441,7 @@ async def optimize_portfolio(
         symbols,
         body.lookback_days,
     )
-    prices_by_symbol: Dict[str, Dict[Any, float]] = {symbol: {} for symbol in symbols}
+    prices_by_symbol: dict[str, dict[Any, float]] = {symbol: {} for symbol in symbols}
     for row in market_rows:
         prices_by_symbol[row["symbol"]][row["trading_day"]] = float(row["close"])
 
@@ -535,7 +538,7 @@ async def rebalance_portfolio(
     user_id: str,
     body: RebalanceRequest,
     request: Request,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> RebalanceRecommendation:
     uid = _verify_ownership(current_user, user_id)
     db = getattr(request.app.state, "db", None)
@@ -551,7 +554,7 @@ async def rebalance_portfolio(
 
     total_value = sum(float(h.get("market_value", 0) or 0) for h in holdings)
 
-    current_weights: Dict[str, float] = {}
+    current_weights: dict[str, float] = {}
     for h in holdings:
         cv = float(h.get("market_value", 0) or 0)
         current_weights[h["symbol"]] = cv / total_value if total_value > 0 else 0.0
@@ -560,7 +563,7 @@ async def rebalance_portfolio(
     n = len(current_weights)
     target_weights = {sym: 1.0 / n for sym in current_weights}
 
-    trades: List[Dict[str, Any]] = []
+    trades: list[dict[str, Any]] = []
     needs_rebalance = False
     threshold = body.threshold_pct / 100.0
 
@@ -599,7 +602,7 @@ class WeeklyReportRequest(BaseModel):
 async def upload_weekly_report(
     request: Request,
     body: WeeklyReportRequest,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(get_current_user),
     service: PortfolioService = Depends(_get_portfolio_service),
 ):
     uid = _verify_ownership(current_user, body.user_id)

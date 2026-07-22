@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Optional
 
 import pandas as pd
 
@@ -53,7 +52,7 @@ def load_market_history() -> pd.DataFrame:
         return pd.DataFrame()
 
 
-def normalize_symbol(symbol: Optional[str]) -> str:
+def normalize_symbol(symbol: str | None) -> str:
     """Normalize user/entity ticker text to the local market-history symbol format."""
     try:
         value = (symbol or "").strip().upper()
@@ -75,7 +74,7 @@ def normalize_symbol(symbol: Optional[str]) -> str:
         return ""
 
 
-def get_close_prices(symbol: Optional[str], limit: int = 252) -> list[float]:
+def get_close_prices(symbol: str | None, limit: int = 252) -> list[float]:
     """Return cached close prices for a symbol, newest window limited by ``limit``."""
     try:
         df = load_market_history()
@@ -92,7 +91,7 @@ def get_close_prices(symbol: Optional[str], limit: int = 252) -> list[float]:
         return []
 
 
-def get_returns_data(symbols: Optional[list[str]] = None, limit: int = 252) -> dict[str, list[float]]:
+def get_returns_data(symbols: list[str] | None = None, limit: int = 252) -> dict[str, list[float]]:
     """Return cached daily return series for the requested symbols."""
     try:
         df = load_market_history()

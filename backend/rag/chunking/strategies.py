@@ -10,7 +10,6 @@ Provides multiple chunking approaches suited for different document types:
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,7 +17,6 @@ from typing import Any
 import numpy as np
 
 from backend.rag.models import ChunkedDocument, RAGDocument
-
 
 # ──────────────────────────────────────────────────────────────
 # Text splitters

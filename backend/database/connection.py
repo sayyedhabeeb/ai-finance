@@ -8,7 +8,7 @@ and transaction support. Designed for use as a singleton attached to
 
 import logging
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import asyncpg
@@ -56,7 +56,7 @@ class DatabaseManager:
 
     def __init__(
         self,
-        dsn: Optional[str] = None,
+        dsn: str | None = None,
         min_size: int = 5,
         max_size: int = 20,
         command_timeout: float = 60.0,
@@ -65,7 +65,7 @@ class DatabaseManager:
         self._min_size = min_size
         self._max_size = max_size
         self._command_timeout = command_timeout
-        self._pool: Optional[asyncpg.pool.Pool] = None
+        self._pool: asyncpg.pool.Pool | None = None
 
     # ------------------------------------------------------------------
     # Pool lifecycle
@@ -155,7 +155,7 @@ class DatabaseManager:
         self,
         query: str,
         *args: Any,
-        timeout: Optional[float] = None,
+        timeout: float | None = None,
     ) -> str:
         """
         Execute a SQL statement and return the status string.
@@ -179,8 +179,8 @@ class DatabaseManager:
         self,
         query: str,
         *args: Any,
-        timeout: Optional[float] = None,
-    ) -> Optional[asyncpg.Record]:
+        timeout: float | None = None,
+    ) -> asyncpg.Record | None:
         """
         Fetch exactly one row. Returns None if no rows match.
 
@@ -202,8 +202,8 @@ class DatabaseManager:
         self,
         query: str,
         *args: Any,
-        timeout: Optional[float] = None,
-    ) -> List[asyncpg.Record]:
+        timeout: float | None = None,
+    ) -> list[asyncpg.Record]:
         """
         Fetch all matching rows.
 
@@ -224,7 +224,7 @@ class DatabaseManager:
         query: str,
         *args: Any,
         column: int = 0,
-        timeout: Optional[float] = None,
+        timeout: float | None = None,
     ) -> Any:
         """
         Fetch a single value from the first column of the first row.
@@ -246,7 +246,7 @@ class DatabaseManager:
         query: str,
         *args: Any,
         chunk_size: int = 1000,
-        timeout: Optional[float] = None,
+        timeout: float | None = None,
     ):
         """
         Iterate over results in chunks (cursor-based). Yields lists of records.
@@ -286,8 +286,8 @@ class DatabaseManager:
 
     async def execute_in_transaction(
         self,
-        statements: List[Tuple[str, tuple]],
-    ) -> List[str]:
+        statements: list[tuple[str, tuple]],
+    ) -> list[str]:
         """
         Execute multiple statements in a single transaction.
 
@@ -304,7 +304,7 @@ class DatabaseManager:
                 ("INSERT INTO portfolios (user_id, name) VALUES ($1, $2)", ("usr_1", "Main")),
             ])
         """
-        statuses: List[str] = []
+        statuses: list[str] = []
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 for query, args in statements:
@@ -335,7 +335,7 @@ class DatabaseManager:
         )
         return bool(result)
 
-    async def get_pool_status(self) -> Dict[str, Any]:
+    async def get_pool_status(self) -> dict[str, Any]:
         """Return connection pool statistics."""
         if self._pool is None:
             return {"status": "not initialised"}
@@ -354,7 +354,7 @@ class DatabaseManager:
 # Module-level singleton (fallback when app.state.db is not available)
 # ---------------------------------------------------------------------------
 
-_db_manager: Optional[DatabaseManager] = None
+_db_manager: DatabaseManager | None = None
 
 
 def get_db_manager() -> DatabaseManager:
@@ -383,7 +383,7 @@ async def get_db(request: Request) -> DatabaseManager:
             rows = await db.fetch_all("SELECT * FROM users")
     """
     # Prefer the pool initialised during lifespan
-    db: Optional[DatabaseManager] = getattr(
+    db: DatabaseManager | None = getattr(
         getattr(getattr(request, "app", None), "state", None), "db", None
     )
 

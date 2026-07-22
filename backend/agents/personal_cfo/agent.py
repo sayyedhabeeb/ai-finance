@@ -13,9 +13,7 @@ analysis.
 
 from __future__ import annotations
 
-import json
-from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -175,7 +173,7 @@ When answering goal/planning questions, always:
                     f"- {title}: ₹{goal.get('current_amount', 0)} saved of ₹{goal.get('target_amount', 0)} target, "
                     f"monthly ₹{goal.get('monthly_contribution', 0)}, target date {goal.get('target_date')}"
                 )
-            enhanced_query += f"\n\n## Your Financial Goals\n" + "\n".join(goal_lines)
+            enhanced_query += "\n\n## Your Financial Goals\n" + "\n".join(goal_lines)
 
         if financial_memory:
             memory_lines = []
@@ -476,10 +474,10 @@ When answering goal/planning questions, always:
             lines = ["Your relevant expense records:\n"]
             for exp in expenses[:10]:
                 lines.append(
-                    (
+
                         f"- {exp.get('date', '')} | {exp.get('merchant', 'Unknown')} | "
                         f"Rs.{exp.get('amount', 0)} | {exp.get('category', '')}"
-                    )
+
                 )
                 items = exp.get("items", [])
                 if items:

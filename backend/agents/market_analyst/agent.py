@@ -9,9 +9,7 @@ time-series forecasting integration.
 
 from __future__ import annotations
 
-import json
-from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -28,8 +26,6 @@ from backend.config.schemas import (
     AgentResult,
     AgentTask,
     AgentType,
-    MarketDataBatch,
-    StockInfo,
 )
 
 logger = structlog.get_logger(__name__)
@@ -317,7 +313,7 @@ MACD bearish crossover, declining margins.
         self,
         prices: list[float],
         forecast_horizon: int = 20,
-    ) -> Optional[dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """Run PatchTST time-series forecasting.
 
         Parameters
@@ -388,9 +384,9 @@ MACD bearish crossover, declining margins.
         self,
         symbol: str,
         prices: list[float],
-        volumes: Optional[list[int]] = None,
-        revenue: Optional[list[float]] = None,
-        net_profit: Optional[list[float]] = None,
+        volumes: list[int] | None = None,
+        revenue: list[float] | None = None,
+        net_profit: list[float] | None = None,
     ) -> dict[str, Any]:
         """Perform comprehensive stock analysis.
 
@@ -456,7 +452,7 @@ MACD bearish crossover, declining margins.
     def generate_market_outlook(
         self,
         index_prices: list[float],
-        fii_dii_flows: Optional[dict[str, list[float]]] = None,
+        fii_dii_flows: dict[str, list[float]] | None = None,
     ) -> dict[str, Any]:
         """Generate a market outlook with forecasting.
 

@@ -18,7 +18,6 @@ Phases 4-13:
 import asyncio
 import json
 import logging
-import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -284,7 +283,7 @@ async def phase_8_user_isolation() -> bool:
         if response.status_code == 200:
             expenses = response.json()
             if isinstance(expenses, list) and len(expenses) == 0:
-                log_test(8, "User isolation", "PASS", f"Other user has no expenses")
+                log_test(8, "User isolation", "PASS", "Other user has no expenses")
                 return True
             else:
                 log_test(8, "User isolation", "FAIL", f"Other user can see expenses: {expenses}")

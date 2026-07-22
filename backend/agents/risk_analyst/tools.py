@@ -7,10 +7,9 @@ correlation analysis, stress testing, and anomaly detection.
 from __future__ import annotations
 
 import math
-from typing import Any, Optional
+from typing import Any
 
 from langchain_core.tools import tool
-
 
 # ============================================================
 # Value-at-Risk Calculator
@@ -20,7 +19,7 @@ from langchain_core.tools import tool
 def var_calculator(
     returns: list[float],
     portfolio_value: float = 1000000.0,
-    confidence_levels: Optional[list[float]] = None,
+    confidence_levels: list[float] | None = None,
     method: str = "historical",
 ) -> dict[str, Any]:
     """Calculate Value-at-Risk (VaR) and Conditional VaR for a portfolio.
@@ -383,7 +382,7 @@ def correlation_analyzer(
 def stress_tester(
     portfolio_value: float,
     holdings: dict[str, dict[str, float]],
-    scenarios: Optional[list[dict[str, Any]]] = None,
+    scenarios: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run stress tests on a portfolio under various market scenarios.
 

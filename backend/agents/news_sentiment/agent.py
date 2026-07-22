@@ -9,10 +9,9 @@ insights using FinBERT and keyword-based scoring.
 
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -30,7 +29,6 @@ from backend.config.schemas import (
     AgentResult,
     AgentTask,
     AgentType,
-    SentimentType,
 )
 
 logger = structlog.get_logger(__name__)
@@ -272,7 +270,7 @@ regulatory crackdowns, accounting irregularities.
     def analyze_sentiment(
         self,
         texts: list[str],
-        tickers: Optional[list[str]] = None,
+        tickers: list[str] | None = None,
     ) -> dict[str, Any]:
         """Batch sentiment analysis across multiple texts.
 
@@ -482,7 +480,7 @@ regulatory crackdowns, accounting irregularities.
     def compile_news_summary(
         self,
         articles: list[dict[str, Any]],
-        tickers: Optional[list[str]] = None,
+        tickers: list[str] | None = None,
     ) -> dict[str, Any]:
         """Compile a comprehensive news digest with sentiment overlay.
 

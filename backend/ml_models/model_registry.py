@@ -24,8 +24,8 @@ import os
 import pickle
 import threading
 import time
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from datetime import UTC, datetime
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -59,23 +59,23 @@ class ModelInfo:
         self,
         model_name: str,
         version: str,
-        metrics: Optional[Dict[str, Any]] = None,
-        params: Optional[Dict[str, Any]] = None,
+        metrics: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
         status: str = "registered",
-        description: Optional[str] = None,
-        tags: Optional[Dict[str, str]] = None,
+        description: str | None = None,
+        tags: dict[str, str] | None = None,
     ) -> None:
         self.model_name = model_name
         self.version = version
         self.metrics = metrics or {}
         self.params = params or {}
         self.status = status
-        self.created_at = datetime.now(timezone.utc).isoformat()
+        self.created_at = datetime.now(UTC).isoformat()
         self.updated_at = self.created_at
         self.description = description
         self.tags = tags or {}
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "model_name": self.model_name,
             "version": self.version,
@@ -89,7 +89,7 @@ class ModelInfo:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ModelInfo":
+    def from_dict(cls, data: dict[str, Any]) -> ModelInfo:
         info = cls(
             model_name=data["model_name"],
             version=data["version"],
@@ -129,28 +129,28 @@ class ModelRegistry:
         Model names to pre-warm on initialisation.
     """
 
-    _instance: Optional["ModelRegistry"] = None
+    _instance: ModelRegistry | None = None
     _lock = threading.Lock()
 
     def __init__(
         self,
         storage_path: str = "./model_registry",
-        tracking_uri: Optional[str] = None,
+        tracking_uri: str | None = None,
         cache_size: int = 10,
-        prewarm_models: Optional[List[str]] = None,
+        prewarm_models: list[str] | None = None,
     ) -> None:
         self.storage_path = storage_path
         self.tracking_uri = tracking_uri
         self.cache_size = cache_size
 
         # In-memory stores
-        self._models: Dict[str, Dict[str, ModelInfo]] = {}  # name -> {version: info}
-        self._cache: Dict[str, Any] = {}  # "name/version" -> model object
-        self._cache_access_times: Dict[str, float] = {}  # For LRU eviction
+        self._models: dict[str, dict[str, ModelInfo]] = {}  # name -> {version: info}
+        self._cache: dict[str, Any] = {}  # "name/version" -> model object
+        self._cache_access_times: dict[str, float] = {}  # For LRU eviction
         self._mutex = threading.RLock()
 
         # MLflow integration
-        self._mlflow_client: Optional[Any] = None
+        self._mlflow_client: Any | None = None
         self._mlflow_available = False
         if tracking_uri:
             self._init_mlflow(tracking_uri)
@@ -177,10 +177,10 @@ class ModelRegistry:
     def get_instance(
         cls,
         storage_path: str = "./model_registry",
-        tracking_uri: Optional[str] = None,
+        tracking_uri: str | None = None,
         cache_size: int = 10,
-        prewarm_models: Optional[List[str]] = None,
-    ) -> "ModelRegistry":
+        prewarm_models: list[str] | None = None,
+    ) -> ModelRegistry:
         """Get the singleton instance of the ModelRegistry.
 
         Parameters are only used on the first call; subsequent calls
@@ -230,12 +230,12 @@ class ModelRegistry:
         self,
         model_name: str,
         model: Any,
-        metrics: Optional[Dict[str, Any]] = None,
-        params: Optional[Dict[str, Any]] = None,
-        version: Optional[str] = None,
+        metrics: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        version: str | None = None,
         status: str = "registered",
-        description: Optional[str] = None,
-        tags: Optional[Dict[str, str]] = None,
+        description: str | None = None,
+        tags: dict[str, str] | None = None,
     ) -> str:
         """Register a model in the registry.
 
@@ -353,7 +353,7 @@ class ModelRegistry:
     def load_model(
         self,
         model_name: str,
-        version: Optional[str] = None,
+        version: str | None = None,
     ) -> Any:
         """Load a model from the registry.
 
@@ -452,7 +452,7 @@ class ModelRegistry:
             self._cache_access_times.pop(oldest_key, None)
             logger.debug("Evicted model %s from cache", oldest_key)
 
-    def warm_cache(self, model_names: List[Tuple[str, Optional[str]]]) -> None:
+    def warm_cache(self, model_names: list[tuple[str, str | None]]) -> None:
         """Pre-warm the cache by loading specified models.
 
         Parameters
@@ -478,7 +478,7 @@ class ModelRegistry:
     # Model Information
     # ------------------------------------------------------------------
 
-    def get_model_info(self, model_name: str, version: Optional[str] = None) -> Dict[str, Any]:
+    def get_model_info(self, model_name: str, version: str | None = None) -> dict[str, Any]:
         """Get metadata for a registered model.
 
         Parameters
@@ -523,9 +523,9 @@ class ModelRegistry:
 
     def list_models(
         self,
-        status: Optional[str] = None,
-        tag_filter: Optional[Dict[str, str]] = None,
-    ) -> List[Dict[str, Any]]:
+        status: str | None = None,
+        tag_filter: dict[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
         """List all registered models.
 
         Parameters
@@ -541,7 +541,7 @@ class ModelRegistry:
             List of model info dictionaries.
         """
         with self._mutex:
-            results: List[Dict[str, Any]] = []
+            results: list[dict[str, Any]] = []
             for model_name, versions in self._models.items():
                 for version, info in versions.items():
                     if status and info.status != status:
@@ -555,7 +555,7 @@ class ModelRegistry:
                     results.append(info.to_dict())
             return results
 
-    def list_versions(self, model_name: str) -> List[Dict[str, Any]]:
+    def list_versions(self, model_name: str) -> list[dict[str, Any]]:
         """List all versions of a model.
 
         Parameters
@@ -611,7 +611,7 @@ class ModelRegistry:
                 raise KeyError(f"Model '{model_name}' version '{version}' not found.")
 
             versions[version].status = new_status
-            versions[version].updated_at = datetime.now(timezone.utc).isoformat()
+            versions[version].updated_at = datetime.now(UTC).isoformat()
             self._save_registry()
 
         # Sync with MLflow
@@ -632,7 +632,7 @@ class ModelRegistry:
 
         logger.info("Model %s/%s status updated to %s", model_name, version, new_status)
 
-    def delete_model(self, model_name: str, version: Optional[str] = None) -> None:
+    def delete_model(self, model_name: str, version: str | None = None) -> None:
         """Delete a model or specific version from the registry.
 
         Parameters
@@ -710,7 +710,7 @@ class ModelRegistry:
             return
 
         try:
-            with open(meta_path, "r") as f:
+            with open(meta_path) as f:
                 data = json.load(f)
 
             for name, versions in data.items():

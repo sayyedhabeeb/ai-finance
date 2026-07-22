@@ -148,7 +148,7 @@ def detect_category(text: str) -> str:
             if any(kw in text_lower for kw in keywords):
                 return category
         return "general"
-    except Exception as exc:
+    except Exception:
         logger.exception("Category detection failed")
         return "general"
 
@@ -167,7 +167,7 @@ def extract_amount(text: str) -> float:
                 except ValueError:
                     continue
         return 0.0
-    except Exception as exc:
+    except Exception:
         logger.exception("Amount extraction failed")
         return 0.0
 
@@ -180,7 +180,7 @@ def extract_date(text: str) -> str:
             if matches:
                 return matches[0]
         return str(date.today())
-    except Exception as exc:
+    except Exception:
         logger.exception("Date extraction failed")
         return str(date.today())
 
@@ -200,7 +200,7 @@ def extract_merchant(text: str) -> str:
             ):
                 return line
         return "Unknown Merchant"
-    except Exception as exc:
+    except Exception:
         logger.exception("Merchant extraction failed")
         return "Unknown Merchant"
 
@@ -218,7 +218,7 @@ def extract_items(text: str) -> list:
                 if 2 < len(item_name) < 100:
                     items.append(item_name)
         return items[:20]
-    except Exception as exc:
+    except Exception:
         logger.exception("Item extraction failed")
         return []
 

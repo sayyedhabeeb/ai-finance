@@ -9,9 +9,9 @@ Uses the Weaviate v4 Python client (``weaviate-client>=4.9``).
 
 from __future__ import annotations
 
-import logging
 import hashlib
-from datetime import datetime, timezone
+import logging
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -112,7 +112,7 @@ class FinancialWeaviateClient:
             raise RuntimeError("Weaviate client is not connected. Call connect() first.")
         return self._client
 
-    def __enter__(self) -> "FinancialWeaviateClient":
+    def __enter__(self) -> FinancialWeaviateClient:
         self.connect()
         return self
 
@@ -223,7 +223,6 @@ class FinancialWeaviateClient:
             metadata = {}
 
         import json
-        from datetime import datetime
 
         try:
             collection = self.client.collections.get("FinancialDocumentChunk")
@@ -235,7 +234,7 @@ class FinancialWeaviateClient:
                 from backend.rag.embeddings.embedder import EmbeddingService
 
                 vector = EmbeddingService().embed_text(text)
-            
+
             payload = {
                 "user_id": user_id,
                 "document_id": str(document_id),
@@ -254,7 +253,7 @@ class FinancialWeaviateClient:
                 "archived": bool(metadata.get("archived", False)),
                 "retrieval_priority": float(metadata.get("retrieval_priority", 1.0)),
             }
-            
+
             if vector:
                 collection.data.insert(
                     uuid=str(chunk_id),
@@ -263,7 +262,7 @@ class FinancialWeaviateClient:
                 )
             else:
                 collection.data.insert(uuid=str(chunk_id), properties=payload)
-            
+
             logger.debug(
                 "Inserted chunk '%s' for user '%s' into FinancialDocumentChunk.",
                 chunk_id,
@@ -309,11 +308,11 @@ class FinancialWeaviateClient:
 
             # Build filter: always filter by user_id for isolation
             filters = Filter.by_property("user_id").equal(user_id)
-            
+
             # Add optional merchant filter
             if where_filter and where_filter.get("merchant"):
                 filters = filters & Filter.by_property("merchant").equal(where_filter["merchant"])
-            
+
             # Add optional category filter
             if where_filter and where_filter.get("category"):
                 filters = filters & Filter.by_property("category").equal(where_filter["category"])
@@ -373,7 +372,7 @@ class FinancialWeaviateClient:
         """
         try:
             collection = self.client.collections.get("FinancialDocumentChunk")
-            
+
             # Delete all objects matching user_id
             result = collection.data.delete_many(
                 where=Filter.by_property("user_id").equal(user_id)

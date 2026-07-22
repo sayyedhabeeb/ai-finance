@@ -14,8 +14,9 @@ Only demo-seeded expense rows are removed.
 
 import asyncio
 import os
-from dotenv import load_dotenv
+
 import asyncpg
+from dotenv import load_dotenv
 
 load_dotenv()
 
@@ -44,7 +45,7 @@ DEMO_USER_ID = "usr_demo_001"
 
 async def clear_demo_expenses():
     conn = await asyncpg.connect(DB_URL)
-    print(f"[CLEAN] Connected to database")
+    print("[CLEAN] Connected to database")
 
     try:
         # Count before
@@ -55,7 +56,7 @@ async def clear_demo_expenses():
 
         # Delete demo-seeded merchants only
         placeholders = ", ".join(f"${i+2}" for i in range(len(DEMO_MERCHANTS)))
-        query = f"""
+        query = """
             DELETE FROM expenses
             WHERE user_id = $1
             AND merchant = ANY($2::text[])

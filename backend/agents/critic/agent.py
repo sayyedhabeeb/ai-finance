@@ -9,10 +9,7 @@ support and MLflow experiment logging.
 
 from __future__ import annotations
 
-import json
-import re
-from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -20,7 +17,6 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from backend.agents.base import BaseAgent
 from backend.agents.critic.quality_rubric import (
     DIMENSION_NAMES,
-    QUALITY_RUBRICS,
     RUBRIC_BY_DIMENSION,
     build_geval_prompt,
     build_overall_evaluation_prompt,
@@ -526,8 +522,8 @@ to show to a user without revision. A score of 0.90+ represents "excellent quali
             f"**Overall Score**: {score:.2f}/1.0 ({status})",
             "",
             "## Dimension Scores",
-            f"| Dimension | Score | Weight |",
-            f"|-----------|-------|--------|",
+            "| Dimension | Score | Weight |",
+            "|-----------|-------|--------|",
             f"| Relevance | {dims.get('relevance', 0):.2f} | 25% |",
             f"| Accuracy | {dims.get('accuracy', 0):.2f} | 25% |",
             f"| Completeness | {dims.get('completeness', 0):.2f} | 15% |",
