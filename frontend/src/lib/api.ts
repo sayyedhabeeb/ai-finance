@@ -214,6 +214,40 @@ export const apiClient = {
     });
   },
 
+  async updateExpenseStatus(expenseId: string, status: string) {
+    return request(`/api/v1/expenses/${encodeURIComponent(expenseId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  async deleteExpense(expenseId: string) {
+    return request(`/api/v1/expenses/${encodeURIComponent(expenseId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async fetchDocumentFileBlob(fileId: string): Promise<{ blob: Blob; filename: string }> {
+    const { token } = await ensureSession();
+    const response = await fetch(`${API_BASE}/api/v1/documents/${encodeURIComponent(fileId)}/file`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      let msg = "Failed to download document file";
+      try {
+        const body = JSON.parse(text);
+        msg = body.detail || body.message || msg;
+      } catch {}
+      throw new ApiError(response.status, null, msg);
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get("content-disposition") || "";
+    const match = disposition.match(/filename="?([^"]+)"?/);
+    const filename = match ? match[1] : "document";
+    return { blob, filename };
+  },
+
   // ------------------------------------------------------------------
   // Portfolio
   // ------------------------------------------------------------------
@@ -302,6 +336,12 @@ export const apiClient = {
   // Financial document search (used for "show me my last pharmacy bill"
   // style debugging/inspection outside of chat)
   // ------------------------------------------------------------------
+  async getDocumentsList(documentType?: string) {
+    const params: Record<string, string> = {};
+    if (documentType) params.document_type = documentType;
+    return request(`/api/v1/documents/list${qs(params)}`);
+  },
+
   async searchDocuments(query: string, limit = 5) {
     return request(`/api/v1/documents/search${qs({ q: query, limit })}`);
   },

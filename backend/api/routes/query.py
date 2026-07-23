@@ -26,6 +26,7 @@ from backend.api.middleware.auth import get_current_user
 from backend.config.schemas import AgentTask, AgentType
 from backend.config.settings import get_settings
 from backend.observability.metrics import CHAT_ORCHESTRATION_FAILURES_TOTAL
+from backend.services.agent_factory import AgentFactory
 from backend.services.llm_service import generate_response
 from backend.services.orchestrator import Orchestrator
 
@@ -42,6 +43,17 @@ def _get_orchestrator() -> Orchestrator:
     if _orchestrator is None:
         _orchestrator = Orchestrator.from_settings()
     return _orchestrator
+
+
+_agent_factory: AgentFactory | None = None
+
+
+def _get_agent_factory() -> AgentFactory:
+    """Lazily initialize the agent factory on first use."""
+    global _agent_factory  # noqa: PLW0603
+    if _agent_factory is None:
+        _agent_factory = AgentFactory.from_settings()
+    return _agent_factory
 
 
 def _verify_ownership(current_user: dict[str, Any], requested_user_id: str) -> str:
@@ -310,7 +322,7 @@ def _is_canned_response(text: str) -> bool:
 
 
 async def _run_agent_completion(agent_type: AgentType, user_query: str) -> tuple[str, str, float]:
-    agent = _agent_factory.create_agent(agent_type)
+    agent = _get_agent_factory().create_agent(agent_type)
     task = AgentTask(
         agent_type=agent_type,
         query=user_query,

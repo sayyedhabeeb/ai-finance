@@ -1,4 +1,4 @@
-﻿"""Authentication middleware and JWT/session helpers."""
+"""Authentication middleware and JWT/session helpers."""
 
 import base64
 import hashlib

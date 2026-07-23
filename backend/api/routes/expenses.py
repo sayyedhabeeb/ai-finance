@@ -12,7 +12,7 @@ against the authenticated user and rejected with 403 if it doesn't match.
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile, status
 
 from backend.api.middleware.auth import get_current_user
 from backend.api.upload_validation import (
@@ -75,6 +75,59 @@ async def add_expense(
 ):
     _verify_ownership(current_user, expense.user_id)
     return {"id": await service.add_expense(expense)}
+
+@router.patch("/{expense_id}", summary="Update expense status")
+async def update_expense_status(
+    expense_id: str,
+    payload: dict[str, Any] = Body(...),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    service: ExpenseService = Depends(_get_expense_service),
+):
+    # Reject forbidden field updates
+    forbidden = {"merchant", "amount", "user_id"} & set(payload.keys())
+    if forbidden:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Field(s) {list(forbidden)} cannot be updated via this endpoint.",
+        )
+
+    new_status = payload.get("status")
+    allowed_statuses = {"pending", "paid", "overdue"}
+    if not new_status or new_status.lower() not in allowed_statuses:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid status '{new_status}'. Allowed values: {sorted(allowed_statuses)}",
+        )
+
+    try:
+        res = await service.update_expense_status(
+            current_user["user_id"], expense_id, new_status.lower()
+        )
+        return {"success": True, **res}
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    except PermissionError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only access your own resources.",
+        )
+
+@router.delete("/{expense_id}", summary="Delete an expense")
+async def delete_expense(
+    expense_id: str,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    service: ExpenseService = Depends(_get_expense_service),
+):
+    try:
+        await service.delete_expense(current_user["user_id"], expense_id)
+        return {"success": True, "message": "Expense deleted successfully"}
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    except PermissionError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only access your own resources.",
+        )
 
 @router.post("/upload", summary="Upload a bill/invoice for OCR")
 async def upload_bill(

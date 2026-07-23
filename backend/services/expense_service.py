@@ -51,6 +51,103 @@ class ExpenseService:
         )
         return [dict(row) for row in rows]
 
+    async def update_expense_status(self, user_id: str, expense_id: str, new_status: str) -> dict[str, Any]:
+        """Update expense status after verifying ownership."""
+        row = await self.db.fetch_one(
+            "SELECT id, user_id, raw_data FROM expenses WHERE id::text = $1",
+            expense_id,
+        )
+        if not row:
+            # Check financial_documents by file_id
+            doc_row = await self.db.fetch_one(
+                "SELECT id, user_id, extracted_data FROM financial_documents WHERE file_id = $1",
+                expense_id,
+            )
+            if not doc_row:
+                raise KeyError("Expense not found")
+            if str(doc_row["user_id"]) != str(user_id):
+                raise PermissionError("Access denied")
+            data = dict(doc_row["extracted_data"] or {})
+            data["status"] = new_status
+            await self.db.execute(
+                "UPDATE financial_documents SET extracted_data = $1, updated_at = NOW() WHERE id = $2",
+                data,
+                doc_row["id"],
+            )
+            # If linked expense_id exists in extracted_data
+            if data.get("expense_id"):
+                await self.db.execute(
+                    "UPDATE expenses SET status = $1, updated_at = NOW() WHERE id = $2::uuid OR id::text = $2",
+                    new_status,
+                    data["expense_id"],
+                )
+            return {"id": expense_id, "status": new_status}
+
+        if str(row["user_id"]) != str(user_id):
+            raise PermissionError("Access denied")
+
+        await self.db.execute(
+            "UPDATE expenses SET status = $1, updated_at = NOW() WHERE id = $2",
+            new_status,
+            row["id"],
+        )
+
+        try:
+            doc_row = await self.db.fetch_one(
+                "SELECT id, extracted_data FROM financial_documents WHERE user_id = $1 AND (file_id = $2 OR extracted_data->>'expense_id' = $2)",
+                user_id,
+                str(row["id"]),
+            )
+            if doc_row and doc_row["extracted_data"]:
+                data = dict(doc_row["extracted_data"])
+                data["status"] = new_status
+                await self.db.execute(
+                    "UPDATE financial_documents SET extracted_data = $1, updated_at = NOW() WHERE id = $2",
+                    data,
+                    doc_row["id"],
+                )
+        except Exception as exc:
+            logger.warning("Could not sync status to financial_documents: %s", exc)
+
+        return {"id": str(row["id"]), "status": new_status}
+
+    async def delete_expense(self, user_id: str, expense_id: str) -> bool:
+        """Delete expense after verifying ownership."""
+        row = await self.db.fetch_one(
+            "SELECT id, user_id FROM expenses WHERE id::text = $1",
+            expense_id,
+        )
+        if not row:
+            doc_row = await self.db.fetch_one(
+                "SELECT id, user_id, file_id FROM financial_documents WHERE file_id = $1",
+                expense_id,
+            )
+            if not doc_row:
+                raise KeyError("Expense not found")
+            if str(doc_row["user_id"]) != str(user_id):
+                raise PermissionError("Access denied")
+            DocumentStorageService().delete_document(user_id=user_id, file_id=doc_row["file_id"])
+            await self.db.execute("DELETE FROM financial_documents WHERE id = $1", doc_row["id"])
+            return True
+
+        if str(row["user_id"]) != str(user_id):
+            raise PermissionError("Access denied")
+
+        try:
+            doc_row = await self.db.fetch_one(
+                "SELECT id, file_id FROM financial_documents WHERE user_id = $1 AND (file_id = $2 OR extracted_data->>'expense_id' = $2)",
+                user_id,
+                str(row["id"]),
+            )
+            if doc_row:
+                DocumentStorageService().delete_document(user_id=user_id, file_id=doc_row["file_id"])
+                await self.db.execute("DELETE FROM financial_documents WHERE id = $1", doc_row["id"])
+        except Exception as exc:
+            logger.warning("Could not delete linked financial document: %s", exc)
+
+        await self.db.execute("DELETE FROM expenses WHERE id = $1", row["id"])
+        return True
+
     async def get_uploaded_bills(self, user_id: str) -> list[dict[str, Any]]:
         """Return uploaded bill/document metadata plus legacy expense uploads."""
         documents = []

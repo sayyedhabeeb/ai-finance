@@ -12,11 +12,18 @@ import {
   Clock, 
   AlertCircle,
   FileText,
-  Sparkles
+  Sparkles,
+  X,
+  Eye,
+  IndianRupee,
+  ExternalLink,
+  Trash2,
+  Check,
 } from "lucide-react";
 import { apiClient, getCurrentUserId } from "@/lib/api";
 import type { Expense } from "@/lib/types";
 
+// ─── Types ──────────────────────────────────────────────────────────
 type ExpenseSummary = {
   total_monthly?: number;
   upcoming_count?: number;
@@ -27,11 +34,23 @@ type ExpenseSummary = {
 type UploadedBill = {
   file_id: string;
   filename: string;
+  document_type?: string;
+  file_format?: string;
+  file_size_bytes?: number;
+  upload_timestamp?: string;
+  ocr_status?: string;
   extracted_data?: {
     merchant?: string;
     amount?: number | string;
+    category?: string;
+    due_date?: string;
+    frequency?: string;
+    recurring_flag?: boolean;
+    expense_id?: string;
+    status?: string;
+    items?: any[];
+    [key: string]: any;
   };
-  ocr_status?: string;
 };
 
 type PageNotice = {
@@ -49,6 +68,7 @@ type ManualExpenseForm = {
   recurring: boolean;
 };
 
+// ─── Helpers ────────────────────────────────────────────────────────
 const getTodayInputValue = () => new Date().toISOString().split("T")[0];
 
 const createManualExpenseForm = (): ManualExpenseForm => ({
@@ -83,6 +103,286 @@ const getExpenseErrorMessage = (error: any, fallback: string) => {
   return message || fallback;
 };
 
+const formatFileSize = (bytes?: number) => {
+  if (!bytes) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const formatDate = (dateStr?: string | null) => {
+  if (!dateStr) return "—";
+  try {
+    return new Date(dateStr).toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  } catch {
+    return dateStr;
+  }
+};
+
+const formatCurrency = (amount?: number | string) => {
+  const n = Number(amount);
+  if (!amount || isNaN(n)) return "—";
+  return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+};
+
+const ocrStatusTextColor = (status?: string) => {
+  switch (status?.toLowerCase()) {
+    case "completed":
+    case "success":
+    case "saved":
+      return "text-accent-green";
+    case "processing":
+    case "pending":
+      return "text-accent-yellow";
+    case "failed":
+    case "error":
+      return "text-red-400";
+    default:
+      return "text-gray-400";
+  }
+};
+
+// ─── Bill Detail Modal ──────────────────────────────────────────────
+function BillDetailModal({
+  bill,
+  onClose,
+  onUpdateStatus,
+  onDelete,
+  isUpdatingStatus,
+  isDeleting,
+}: {
+  bill: UploadedBill;
+  onClose: () => void;
+  onUpdateStatus: (id: string, newStatus: string) => void;
+  onDelete: (id: string) => void;
+  isUpdatingStatus: boolean;
+  isDeleting: boolean;
+}) {
+  const extracted = bill.extracted_data || {};
+  const currentStatus = (extracted.status || bill.ocr_status || "pending").toLowerCase();
+  const expenseId = extracted.expense_id || bill.file_id;
+  const metaEntries = Object.entries(extracted).filter(
+    ([key]) => !["expense_id", "items", "status"].includes(key) && typeof extracted[key] !== "object"
+  );
+
+  const handleOpenOriginalFile = async () => {
+    // Synchronously open tab on user click event to prevent popup blocker blocking
+    const newTab = window.open("about:blank", "_blank");
+    try {
+      const { blob } = await apiClient.fetchDocumentFileBlob(bill.file_id || expenseId);
+      const objectUrl = URL.createObjectURL(blob);
+      if (newTab) {
+        newTab.location.href = objectUrl;
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+      }
+    } catch (err: any) {
+      if (newTab) newTab.close();
+      alert(err?.message || "Could not load original file.");
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-70 p-4 animate-fade-in">
+      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-surface-50 bg-surface-200 shadow-2xl">
+        {/* Modal Header */}
+        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-surface-50 bg-surface-200 px-6 py-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 mb-1">
+              <div className="rounded-lg bg-accent-blue bg-opacity-10 p-2">
+                <FileText className="h-5 w-5 text-accent-blue" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold text-white truncate">
+                  {extracted.merchant || bill.filename || "Bill Details"}
+                </h2>
+                <p className="text-xs text-gray-500 truncate">{bill.filename}</p>
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => onDelete(expenseId)}
+              disabled={isDeleting}
+              className="rounded-lg p-2 text-gray-400 hover:bg-red-500/10 hover:text-red-400 transition-colors disabled:opacity-50"
+              title="Delete bill"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+            <button
+              onClick={onClose}
+              className="rounded-lg p-2 text-gray-400 hover:bg-surface-100 hover:text-white transition-colors"
+              aria-label="Close"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Amount Hero & Status Action Bar */}
+        <div className="px-6 py-5 border-b border-surface-50 bg-gradient-to-r from-accent-blue/5 to-accent-purple/5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-gray-500 mb-1">Total Amount</p>
+            <p className="text-3xl font-bold text-white flex items-center gap-1">
+              <IndianRupee className="h-6 w-6 text-accent-blue" />
+              {extracted.amount
+                ? Number(extracted.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })
+                : "0.00"}
+            </p>
+          </div>
+          {/* Status Actions */}
+          <div className="flex items-center gap-2">
+            <label className="text-xs text-gray-400 font-medium">Status:</label>
+            <select
+              value={currentStatus}
+              onChange={(e) => onUpdateStatus(expenseId, e.target.value)}
+              disabled={isUpdatingStatus}
+              className="rounded-lg border border-surface-50 bg-surface-100 px-3 py-1.5 text-xs font-semibold text-white outline-none focus:border-accent-blue cursor-pointer"
+            >
+              <option value="pending">Pending</option>
+              <option value="paid">Paid</option>
+              <option value="overdue">Overdue</option>
+            </select>
+            {currentStatus !== "paid" && (
+              <button
+                onClick={() => onUpdateStatus(expenseId, "paid")}
+                disabled={isUpdatingStatus}
+                className="flex items-center gap-1 rounded-lg bg-accent-green/20 border border-accent-green/30 px-3 py-1.5 text-xs font-semibold text-accent-green hover:bg-accent-green/30 transition-all disabled:opacity-50"
+              >
+                <Check className="h-3.5 w-3.5" />
+                Mark Paid
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Extracted Data Grid */}
+        <div className="px-6 py-5 border-b border-surface-50">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-4 flex items-center gap-2">
+            <Sparkles className="h-3.5 w-3.5 text-accent-blue" />
+            Extracted Information
+          </h3>
+          <div className="grid grid-cols-2 gap-4">
+            {extracted.merchant && (
+              <div className="rounded-xl bg-surface-100 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Merchant</p>
+                <p className="text-sm font-medium text-white">{extracted.merchant}</p>
+              </div>
+            )}
+            {extracted.category && (
+              <div className="rounded-xl bg-surface-100 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Category</p>
+                <p className="text-sm font-medium text-white capitalize">{extracted.category}</p>
+              </div>
+            )}
+            {extracted.due_date && (
+              <div className="rounded-xl bg-surface-100 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Due Date</p>
+                <p className="text-sm font-medium text-white">{formatDate(String(extracted.due_date))}</p>
+              </div>
+            )}
+            {extracted.frequency && (
+              <div className="rounded-xl bg-surface-100 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Frequency</p>
+                <p className="text-sm font-medium text-white capitalize">{extracted.frequency}</p>
+              </div>
+            )}
+            {extracted.recurring_flag !== undefined && (
+              <div className="rounded-xl bg-surface-100 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Recurring</p>
+                <p className="text-sm font-medium text-white">{extracted.recurring_flag ? "Yes" : "No"}</p>
+              </div>
+            )}
+            {/* Additional extracted fields */}
+            {metaEntries
+              .filter(([key]) => !["merchant", "amount", "category", "due_date", "frequency", "recurring_flag"].includes(key))
+              .map(([key, value]) => (
+                <div key={key} className="rounded-xl bg-surface-100 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                    {key.replace(/_/g, " ")}
+                  </p>
+                  <p className="text-sm font-medium text-white truncate">{String(value)}</p>
+                </div>
+              ))}
+          </div>
+
+          {/* Items list if present */}
+          {extracted.items && Array.isArray(extracted.items) && extracted.items.length > 0 && (
+            <div className="mt-5">
+              <h4 className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-3">Line Items</h4>
+              <div className="rounded-xl border border-surface-50 overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-surface-100 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                      <th className="px-3 py-2 text-left">Item</th>
+                      <th className="px-3 py-2 text-right">Qty</th>
+                      <th className="px-3 py-2 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-surface-50">
+                    {extracted.items.map((item: any, idx: number) => (
+                      <tr key={idx} className="text-gray-300">
+                        <td className="px-3 py-2">{item.name || item.description || `Item ${idx + 1}`}</td>
+                        <td className="px-3 py-2 text-right">{item.quantity || item.qty || "—"}</td>
+                        <td className="px-3 py-2 text-right font-medium text-white">
+                          {item.amount || item.price ? formatCurrency(item.amount || item.price) : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* File Metadata & Original File Button */}
+        <div className="px-6 py-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 flex items-center gap-2">
+              <CheckCircle2 className="h-3.5 w-3.5 text-accent-green" />
+              File Information
+            </h3>
+            <button
+              onClick={handleOpenOriginalFile}
+              className="flex items-center gap-1.5 rounded-lg border border-accent-blue/30 bg-accent-blue/10 px-3 py-1.5 text-xs font-semibold text-accent-blue hover:bg-accent-blue/20 transition-all"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              View Original File
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-0.5">Type</p>
+              <p className="text-xs text-gray-300 uppercase">{bill.file_format || bill.document_type || "—"}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-0.5">Size</p>
+              <p className="text-xs text-gray-300">{formatFileSize(bill.file_size_bytes)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-0.5">Uploaded</p>
+              <p className="text-xs text-gray-300">{formatDate(bill.upload_timestamp)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-0.5">OCR Status</p>
+              <span className={`inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider ${ocrStatusTextColor(bill.ocr_status)}`}>
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {bill.ocr_status || "Completed"}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main Page ──────────────────────────────────────────────────────
 export default function ExpensesPage() {
   const queryClient = useQueryClient();
   const [isUploading, setIsUploading] = useState(false);
@@ -91,7 +391,9 @@ export default function ExpensesPage() {
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isSavingManual, setIsSavingManual] = useState(false);
   const [manualExpense, setManualExpense] = useState<ManualExpenseForm>(() => createManualExpenseForm());
+  const [selectedBill, setSelectedBill] = useState<UploadedBill | null>(null);
 
+  // ─── Data Queries ───────────────────────────────────────────────
   const { data: expenses = [], isLoading: isLoadingExpenses } = useQuery<Expense[]>({
     queryKey: ["expenses"],
     queryFn: () => apiClient.getExpenses(),
@@ -107,12 +409,17 @@ export default function ExpensesPage() {
     queryFn: () => apiClient.getUploadedBills(),
   });
 
+  // ─── Mutations ──────────────────────────────────────────────────
+  const invalidateAllExpenseQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ["expenses"] });
+    queryClient.invalidateQueries({ queryKey: ["expense-summary"] });
+    queryClient.invalidateQueries({ queryKey: ["uploaded-bills"] });
+  };
+
   const uploadMutation = useMutation({
     mutationFn: (file: File) => apiClient.uploadBill(file),
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["expenses"] });
-      queryClient.invalidateQueries({ queryKey: ["expense-summary"] });
-      queryClient.invalidateQueries({ queryKey: ["uploaded-bills"] });
+      invalidateAllExpenseQueries();
       if (result?.status === "duplicate") {
         setNotice({ tone: "warning", message: "Already uploaded bill. This file was not uploaded again." });
       } else {
@@ -131,6 +438,50 @@ export default function ExpensesPage() {
     }
   });
 
+  const updateStatusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      apiClient.updateExpenseStatus(id, status),
+    onSuccess: (res) => {
+      invalidateAllExpenseQueries();
+      setNotice({ tone: "success", message: `Status updated to ${res.status || "new status"}.` });
+      if (selectedBill) {
+        setSelectedBill((prev) => {
+          if (!prev) return null;
+          return {
+            ...prev,
+            ocr_status: res.status,
+            extracted_data: {
+              ...(prev.extracted_data || {}),
+              status: res.status,
+            },
+          };
+        });
+      }
+    },
+    onError: (err: any) => {
+      setNotice({
+        tone: "error",
+        message: getExpenseErrorMessage(err, "Failed to update status."),
+      });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => apiClient.deleteExpense(id),
+    onSuccess: () => {
+      invalidateAllExpenseQueries();
+      setSelectedBill(null);
+      setNotice({ tone: "success", message: "Expense deleted successfully." });
+    },
+    onError: (err: any) => {
+      setNotice({
+        tone: "error",
+        message: getExpenseErrorMessage(err, "Failed to delete expense."),
+      });
+    },
+  });
+
+  // ─── Handlers ───────────────────────────────────────────────────
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -188,8 +539,7 @@ export default function ExpensesPage() {
         frequency: manualExpense.frequency,
         recurring_flag: manualExpense.recurring || manualExpense.frequency !== "one-time",
       });
-      queryClient.invalidateQueries({ queryKey: ["expenses"] });
-      queryClient.invalidateQueries({ queryKey: ["expense-summary"] });
+      invalidateAllExpenseQueries();
       setNotice({ tone: "success", message: `${merchant} added to expenses.` });
       setIsManualModalOpen(false);
     } catch (err: any) {
@@ -202,11 +552,17 @@ export default function ExpensesPage() {
     }
   };
 
+  const handleDeleteWithConfirm = (id: string) => {
+    if (window.confirm("Are you sure you want to delete this expense/bill?")) {
+      deleteMutation.mutate(id);
+    }
+  };
+
+  // ─── Derived State ──────────────────────────────────────────────
   const totalMonthly = summary?.total_monthly || 0;
   const pendingCount = expenses?.filter(e => e.status === "pending").length || 0;
   const billCount = uploadedBills?.length || 0;
 
-  // Dynamic Category Mix
   const categoryMix = summary?.by_category ? Object.entries(summary.by_category).map(([label, amount]) => {
     const percentage = totalMonthly > 0 ? (amount / totalMonthly) * 100 : 0;
     let color = "bg-accent-blue";
@@ -234,39 +590,7 @@ export default function ExpensesPage() {
             <input type="file" className="hidden" onChange={handleFileUpload} disabled={isUploading} accept="image/*,application/pdf" />
           </label>
           <button 
-            onClick={async () => {
-              openManualModal();
-              return;
-              const merchant = prompt("Enter merchant name:") || "";
-              const amount = prompt("Enter amount (₹):");
-              const category = prompt("Category (e.g. Food, Utilities, Health):") || "";
-              const frequency = prompt("Frequency (one-time / monthly / yearly):") || "one-time";
-              if (amount === null) return;
-              if (merchant && amount && category) {
-                const parsedAmount = parseFloat(amount || "");
-                if (Number.isNaN(parsedAmount) || parsedAmount <= 0) {
-                  setNotice({ tone: "error", message: "Enter a valid amount for the manual expense." });
-                  return;
-                }
-                try {
-                  await apiClient.addManualExpense({
-                    user_id: getCurrentUserId(),
-                    merchant,
-                    amount: parsedAmount,
-                    category,
-                    due_date: new Date().toISOString().split('T')[0],
-                    status: "pending",
-                    frequency,
-                  });
-                  queryClient.invalidateQueries({ queryKey: ["expenses"] });
-                  queryClient.invalidateQueries({ queryKey: ["expense-summary"] });
-                  setNotice({ tone: "success", message: `${merchant} added to expenses.` });
-                } catch (err: any) {
-                  const message = err?.body?.detail || "Failed to add expense. Please try again.";
-                  setNotice({ tone: "error", message });
-                }
-              }
-            }}
+            onClick={openManualModal}
             className="flex items-center gap-1.5 rounded-lg bg-surface-100 border border-surface-50 px-4 py-2 text-sm font-medium text-white hover:bg-surface-50 transition-all"
           >
             <Plus className="h-4 w-4" />
@@ -275,6 +599,7 @@ export default function ExpensesPage() {
         </div>
       </div>
 
+      {/* Notice Banner */}
       {notice && (
         <div className={`flex items-start gap-2 rounded-lg border px-4 py-3 text-sm ${
           notice.tone === "success"
@@ -285,9 +610,13 @@ export default function ExpensesPage() {
         }`}>
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{notice.message}</span>
+          <button onClick={() => setNotice(null)} className="ml-auto shrink-0 hover:opacity-70">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
+      {/* Manual Expense Modal */}
       {isManualModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-70 p-4">
           <form
@@ -420,6 +749,7 @@ export default function ExpensesPage() {
         </div>
       )}
 
+      {/* Extraction Preview */}
       {extractionPreview && (
         <div className="rounded-xl border border-surface-50 bg-surface-100 p-4">
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-gray-300">OCR Extraction Preview</h2>
@@ -465,7 +795,7 @@ export default function ExpensesPage() {
         </div>
       </div>
 
-      {/* Main Content */}
+      {/* Main Content Grid */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         {/* Expenses List */}
         <div className="xl:col-span-2 space-y-4">
@@ -493,7 +823,26 @@ export default function ExpensesPage() {
           ) : (
             <div className="space-y-3">
               {expenses.map((expense) => (
-                <div key={expense.id} className="group flex items-center justify-between rounded-xl border border-surface-50 bg-surface-100 p-4 hover:border-surface-200 hover:bg-surface-50 transition-all cursor-pointer">
+                <div
+                  key={expense.id}
+                  onClick={() =>
+                    setSelectedBill({
+                      file_id: expense.id,
+                      filename: `${expense.merchant} Expense`,
+                      extracted_data: {
+                        merchant: expense.merchant,
+                        amount: expense.amount,
+                        category: expense.category,
+                        due_date: expense.due_date,
+                        frequency: expense.frequency,
+                        status: expense.status,
+                        expense_id: expense.id,
+                      },
+                      ocr_status: "completed",
+                    })
+                  }
+                  className="group flex items-center justify-between rounded-xl border border-surface-50 bg-surface-100 p-4 hover:border-surface-200 hover:bg-surface-50 transition-all cursor-pointer"
+                >
                   <div className="flex items-center gap-4">
                     <div className="rounded-lg bg-surface-200 p-2.5 text-gray-300 group-hover:bg-accent-blue group-hover:text-white transition-colors">
                       <Tag className="h-5 w-5" />
@@ -511,19 +860,44 @@ export default function ExpensesPage() {
                       </div>
                     </div>
                   </div>
-                  <div className="text-right">
-                    <p className="font-bold text-white">₹{Number(expense.amount).toLocaleString("en-IN")}</p>
-                    <div className="flex items-center justify-end gap-1 mt-0.5">
-                      {expense.status === "paid" ? (
-                        <span className="flex items-center gap-1 text-[10px] text-accent-green uppercase font-bold tracking-wider">
-                          <CheckCircle2 className="h-3 w-3" /> Paid
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1 text-[10px] text-accent-yellow uppercase font-bold tracking-wider">
-                          <Clock className="h-3 w-3" /> Pending
-                        </span>
-                      )}
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <p className="font-bold text-white">₹{Number(expense.amount).toLocaleString("en-IN")}</p>
+                      <div className="flex items-center justify-end gap-1 mt-0.5">
+                        {expense.status === "paid" ? (
+                          <span className="flex items-center gap-1 text-[10px] text-accent-green uppercase font-bold tracking-wider">
+                            <CheckCircle2 className="h-3 w-3" /> Paid
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1 text-[10px] text-accent-yellow uppercase font-bold tracking-wider">
+                            <Clock className="h-3 w-3" /> Pending
+                          </span>
+                        )}
+                      </div>
                     </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const newStatus = expense.status === "paid" ? "pending" : "paid";
+                        updateStatusMutation.mutate({ id: expense.id, status: newStatus });
+                      }}
+                      disabled={updateStatusMutation.isPending}
+                      className="rounded-lg border border-surface-50 p-2 text-xs text-gray-400 hover:border-accent-green hover:text-accent-green transition-colors"
+                      title={expense.status === "paid" ? "Mark as Pending" : "Mark as Paid"}
+                    >
+                      <Check className="h-4 w-4" />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteWithConfirm(expense.id);
+                      }}
+                      disabled={deleteMutation.isPending}
+                      className="rounded-lg border border-surface-50 p-2 text-xs text-gray-400 hover:border-red-500/50 hover:text-red-400 transition-colors"
+                      title="Delete Expense"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
               ))}
@@ -576,15 +950,21 @@ export default function ExpensesPage() {
                 uploadedBills.slice(0, 6).map((bill) => {
                   const extracted = bill.extracted_data || {};
                   return (
-                    <div key={bill.file_id} className="rounded-lg border border-surface-50 bg-surface-200 p-3">
+                    <div
+                      key={bill.file_id}
+                      onClick={() => setSelectedBill(bill)}
+                      className="rounded-lg border border-surface-50 bg-surface-200 p-3 hover:border-accent-blue/40 transition-all cursor-pointer group"
+                    >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-white">{bill.filename}</p>
+                          <p className="truncate text-sm font-medium text-white group-hover:text-accent-blue transition-colors">
+                            {bill.filename}
+                          </p>
                           <p className="mt-0.5 truncate text-xs text-gray-500">
                             {extracted.merchant || "Merchant pending"}{extracted.amount ? ` - Rs.${Number(extracted.amount).toLocaleString("en-IN")}` : ""}
                           </p>
                         </div>
-                        <span className="shrink-0 rounded bg-surface-100 px-2 py-0.5 text-[10px] font-bold uppercase text-gray-400">
+                        <span className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-bold uppercase ${ocrStatusTextColor(bill.ocr_status)}`}>
                           {bill.ocr_status || "saved"}
                         </span>
                       </div>
@@ -624,6 +1004,18 @@ export default function ExpensesPage() {
           </div>
         </div>
       </div>
+
+      {/* Bill Detail Modal */}
+      {selectedBill && (
+        <BillDetailModal
+          bill={selectedBill}
+          onClose={() => setSelectedBill(null)}
+          onUpdateStatus={(id, st) => updateStatusMutation.mutate({ id, status: st })}
+          onDelete={handleDeleteWithConfirm}
+          isUpdatingStatus={updateStatusMutation.isPending}
+          isDeleting={deleteMutation.isPending}
+        />
+      )}
     </div>
   );
 }

@@ -47,6 +47,10 @@ export interface Expense {
   due_date?: string;
   status: string;
   recurring_flag?: boolean;
+  created_at?: string;
+  updated_at?: string;
+  raw_data?: Record<string, any>;
+  user_id?: string;
 }
 
 export interface Holding {

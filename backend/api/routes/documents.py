@@ -22,6 +22,7 @@ from fastapi import (
     Path,
     Query,
     Request,
+    Response,
     UploadFile,
     status,
 )
@@ -338,6 +339,71 @@ async def get_categories(
     except Exception as exc:
         logger.error(f"Failed to get categories for user {user_id}: {exc}")
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.get("/{file_id}/file", summary="Retrieve original document file bytes")
+async def get_document_file(
+    file_id: str = Path(..., description="Unique file ID of the uploaded document"),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db=Depends(get_db),
+) -> Response:
+    """Stream original uploaded bill file (PDF, PNG, JPG) with proper Content-Type."""
+    user_id = current_user["user_id"]
+
+    # 1. Verify ownership from financial_documents or expenses table
+    doc_row = await db.fetch_one(
+        "SELECT user_id, original_filename, file_format FROM financial_documents WHERE file_id = $1",
+        file_id,
+    )
+    filename = "document"
+    file_fmt = "png"
+
+    if doc_row:
+        if str(doc_row["user_id"]) != str(user_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You may only access your own resources.",
+            )
+        filename = doc_row["original_filename"] or filename
+        file_fmt = (doc_row["file_format"] or "png").lower()
+    else:
+        exp_row = await db.fetch_one(
+            "SELECT user_id, raw_data FROM expenses WHERE id::text = $1",
+            file_id,
+        )
+        if not exp_row:
+            raise HTTPException(status_code=404, detail="Document not found")
+        if str(exp_row["user_id"]) != str(user_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You may only access your own resources.",
+            )
+        raw_data = exp_row["raw_data"] or {}
+        filename = raw_data.get("filename", filename)
+        file_fmt = (raw_data.get("file_format") or filename.split(".")[-1] or "png").lower()
+
+    # 2. Retrieve bytes from storage
+    storage = DocumentStorageService()
+    content = storage.retrieve_document(user_id=user_id, file_id=file_id)
+    if not content:
+        raise HTTPException(status_code=404, detail="File content not found on disk")
+
+    # 3. Determine MIME type
+    mime_types = {
+        "pdf": "application/pdf",
+        "png": "image/png",
+        "jpg": "image/jpeg",
+        "jpeg": "image/jpeg",
+        "csv": "text/csv",
+        "txt": "text/plain",
+    }
+    media_type = mime_types.get(file_fmt, "application/octet-stream")
+
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
 
 
 @router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
