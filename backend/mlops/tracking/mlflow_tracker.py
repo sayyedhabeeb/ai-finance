@@ -10,7 +10,7 @@ Supports both local MLflow and remote MLflow server (e.g., Databricks, self-host
 import logging
 import os
 import tempfile
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -129,7 +129,7 @@ class MLflowTracker:
         default_tags = {
             "platform": "ai_financial_brain",
             "version": "1.0.0",
-            "timestamp": datetime.now(UTC).isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         if tags:
             default_tags.update(tags)

@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from typing import Any
 
 from backend.memory.episodic.episodic_memory import EpisodicMemoryStore
@@ -350,7 +350,7 @@ class MemoryManager:
                     metadata={
                         "source": "interaction",
                         "event_type": event_type,
-                        "timestamp": datetime.now(UTC).isoformat(),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
                     },
                 )
             except Exception as exc:

@@ -10,7 +10,7 @@ is attempted.
 """
 
 import logging
-from datetime import UTC
+from datetime import timezone
 from typing import Any
 
 from fastapi import (
@@ -224,7 +224,7 @@ async def get_document_history(
     try:
         from datetime import datetime, timedelta
 
-        cutoff_date = datetime.now(UTC) - timedelta(days=days)
+        cutoff_date = datetime.now(timezone.utc) - timedelta(days=days)
 
         sql = """
             SELECT

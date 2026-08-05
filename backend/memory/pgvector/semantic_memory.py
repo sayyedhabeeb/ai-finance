@@ -12,7 +12,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from typing import Any
 
 import asyncpg
@@ -243,7 +243,7 @@ class SemanticMemoryStore:
         memory_id = str(uuid.uuid4())
         tags = tags or []
         metadata = metadata or {}
-        now = datetime.now(UTC)
+        now = datetime.now(timezone.utc)
 
         embedding = await _generate_embedding(content)
 

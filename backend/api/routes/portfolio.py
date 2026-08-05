@@ -15,7 +15,7 @@ by changing an id in the request.
 
 import logging
 import time
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -317,7 +317,7 @@ async def create_snapshot(
 ):
     uid = current_user["user_id"]
     snapshot_id = await service.create_snapshot(uid)
-    return {"snapshot_id": snapshot_id, "timestamp": datetime.now(UTC).isoformat()}
+    return {"snapshot_id": snapshot_id, "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
 # Legacy / specific user endpoints (kept for compatibility but updated to use service)
@@ -345,7 +345,7 @@ async def get_portfolio_legacy(
         day_change=float(summary.daily_change),
         day_change_pct=float(summary.daily_change_pct),
         holdings_count=summary.holdings_count,
-        last_updated=datetime.now(UTC).isoformat(),
+        last_updated=datetime.now(timezone.utc).isoformat(),
     )
 
 

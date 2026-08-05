@@ -46,13 +46,44 @@ class ExpenseService:
 
     async def get_expenses(self, user_id: str) -> list[dict[str, Any]]:
         rows = await self.db.fetch_all(
-            "SELECT * FROM expenses WHERE user_id = $1 ORDER BY due_date ASC",
+            """
+            SELECT e.*,
+                   (
+                     SELECT fd.file_id
+                     FROM financial_documents fd
+                     WHERE fd.user_id = e.user_id
+                       AND (
+                         fd.extracted_data->>'expense_id' = e.id::text
+                         OR (e.raw_data IS NOT NULL
+                             AND e.raw_data->>'file_hash' IS NOT NULL
+                             AND fd.file_hash = e.raw_data->>'file_hash')
+                       )
+                     ORDER BY fd.upload_timestamp DESC
+                     LIMIT 1
+                   ) AS doc_file_id
+            FROM expenses e
+            WHERE e.user_id = $1
+            ORDER BY e.due_date ASC
+            """,
             user_id
         )
-        return [dict(row) for row in rows]
+        results = []
+        for row in rows:
+            item = dict(row)
+            doc_file_id = item.pop("doc_file_id", None)
+            raw_data = item.get("raw_data")
+            if raw_data is not None and isinstance(raw_data, dict):
+                raw_data = dict(raw_data)
+                if not raw_data.get("file_id") and doc_file_id:
+                    raw_data["file_id"] = doc_file_id
+                item["raw_data"] = raw_data
+            elif doc_file_id:
+                item["raw_data"] = {"file_id": doc_file_id}
+            results.append(item)
+        return results
 
-    async def update_expense_status(self, user_id: str, expense_id: str, new_status: str) -> dict[str, Any]:
-        """Update expense status after verifying ownership."""
+    async def update_expense(self, user_id: str, expense_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+        """Update expense fields (merchant, amount, category, status) after verifying ownership."""
         row = await self.db.fetch_one(
             "SELECT id, user_id, raw_data FROM expenses WHERE id::text = $1",
             expense_id,
@@ -67,8 +98,9 @@ class ExpenseService:
                 raise KeyError("Expense not found")
             if str(doc_row["user_id"]) != str(user_id):
                 raise PermissionError("Access denied")
+
             data = dict(doc_row["extracted_data"] or {})
-            data["status"] = new_status
+            data.update(updates)
             await self.db.execute(
                 "UPDATE financial_documents SET extracted_data = $1, updated_at = NOW() WHERE id = $2",
                 data,
@@ -76,20 +108,60 @@ class ExpenseService:
             )
             # If linked expense_id exists in extracted_data
             if data.get("expense_id"):
+                set_clauses = ["updated_at = NOW()"]
+                params = []
+                param_idx = 1
+                if "merchant" in updates:
+                    set_clauses.append(f"merchant = ${param_idx}")
+                    params.append(updates["merchant"])
+                    param_idx += 1
+                if "amount" in updates:
+                    set_clauses.append(f"amount = ${param_idx}")
+                    params.append(Decimal(str(updates["amount"])))
+                    param_idx += 1
+                if "category" in updates:
+                    set_clauses.append(f"category = ${param_idx}")
+                    params.append(updates["category"])
+                    param_idx += 1
+                if "status" in updates:
+                    set_clauses.append(f"status = ${param_idx}")
+                    params.append(updates["status"])
+                    param_idx += 1
+
+                params.append(str(data["expense_id"]))
                 await self.db.execute(
-                    "UPDATE expenses SET status = $1, updated_at = NOW() WHERE id = $2::uuid OR id::text = $2",
-                    new_status,
-                    data["expense_id"],
+                    f"UPDATE expenses SET {', '.join(set_clauses)} WHERE id = ${param_idx}::uuid OR id::text = ${param_idx}",
+                    *params,
                 )
-            return {"id": expense_id, "status": new_status}
+            return {"id": expense_id, **updates}
 
         if str(row["user_id"]) != str(user_id):
             raise PermissionError("Access denied")
 
+        set_clauses = ["updated_at = NOW()"]
+        params = []
+        param_idx = 1
+        if "merchant" in updates:
+            set_clauses.append(f"merchant = ${param_idx}")
+            params.append(updates["merchant"])
+            param_idx += 1
+        if "amount" in updates:
+            set_clauses.append(f"amount = ${param_idx}")
+            params.append(Decimal(str(updates["amount"])))
+            param_idx += 1
+        if "category" in updates:
+            set_clauses.append(f"category = ${param_idx}")
+            params.append(updates["category"])
+            param_idx += 1
+        if "status" in updates:
+            set_clauses.append(f"status = ${param_idx}")
+            params.append(updates["status"])
+            param_idx += 1
+
+        params.append(row["id"])
         await self.db.execute(
-            "UPDATE expenses SET status = $1, updated_at = NOW() WHERE id = $2",
-            new_status,
-            row["id"],
+            f"UPDATE expenses SET {', '.join(set_clauses)} WHERE id = ${param_idx}",
+            *params,
         )
 
         try:
@@ -100,16 +172,20 @@ class ExpenseService:
             )
             if doc_row and doc_row["extracted_data"]:
                 data = dict(doc_row["extracted_data"])
-                data["status"] = new_status
+                data.update(updates)
                 await self.db.execute(
                     "UPDATE financial_documents SET extracted_data = $1, updated_at = NOW() WHERE id = $2",
                     data,
                     doc_row["id"],
                 )
         except Exception as exc:
-            logger.warning("Could not sync status to financial_documents: %s", exc)
+            logger.warning("Could not sync updates to financial_documents: %s", exc)
 
-        return {"id": str(row["id"]), "status": new_status}
+        return {"id": str(row["id"]), **updates}
+
+    async def update_expense_status(self, user_id: str, expense_id: str, new_status: str) -> dict[str, Any]:
+        """Backward-compatible alias for status updates."""
+        return await self.update_expense(user_id, expense_id, {"status": new_status})
 
     async def delete_expense(self, user_id: str, expense_id: str) -> bool:
         """Delete expense after verifying ownership."""
@@ -358,8 +434,9 @@ class ExpenseService:
                 frequency=extracted_data.get("frequency", "one-time"),
                 due_date=extracted_data.get("due_date"),
                 recurring_flag=extracted_data.get("recurring_flag", False),
-                status=extracted_data.get("status", "pending"),
+                status=extracted_data.get("status", "paid"),
                 raw_data={
+                    "file_id": storage_result["file_id"],
                     "filename": safe_filename,
                     "file_hash": file_hash,
                     "file_format": file_ext,
@@ -721,7 +798,7 @@ class ExpenseService:
             "due_date": None,
             "frequency": "one-time",
             "recurring_flag": False,
-            "status": "pending",
+            "status": "paid",
             "line_items": [],
             "amount_details": {},
         }
@@ -735,29 +812,165 @@ class ExpenseService:
             except ValueError:
                 return None
 
+        # --- Priority constants for total-keyword matching ---
+        PRIORITY_HIGH = 3   # "grand total"
+        PRIORITY_MED  = 2   # "net total", "total amount", "total payable", etc.
+        PRIORITY_LOW  = 1   # bare "total" (standalone)
+
+        def _has_sub_prefix(line: str, match_start: int) -> bool:
+            """Check if 'sub' appears as a whole word before the matched 'total'.
+
+            Looks at the text preceding the match position, strips everything
+            except letters, and checks if the remaining text ends with 'sub'.
+            This rejects 'Sub Total', 'Sub  Total', 'SUBTOTAL', 'Sub-Total',
+            'sub.total', etc. regardless of whitespace or punctuation separators.
+            """
+            prefix = line[:match_start]
+            # Strip to letters only and check if it ends with 'sub'
+            letters_only = re.sub(r"[^a-zA-Z]", "", prefix)
+            return letters_only.lower().endswith("sub")
+
+        def _classify_total_match(line: str, match: re.Match) -> int | None:
+            """Return the priority level of a total-keyword match, or None if rejected.
+
+            Returns None if the match is a sub-total variant (rejected).
+            """
+            matched_text = match.group(0).lower()
+            match_start = match.start()
+
+            # Always reject if 'sub' precedes 'total' as a word
+            if _has_sub_prefix(line, match_start):
+                return None
+
+            # Classify by keyword specificity
+            if "grand" in matched_text:
+                return PRIORITY_HIGH
+            if any(kw in matched_text for kw in (
+                "net total", "total amount", "amount paid", "total payable",
+                "net payable", "amount due", "balance due", "invoice total",
+                "bill total",
+            )):
+                return PRIORITY_MED
+            # Bare "total" (not part of a multi-word phrase above)
+            return PRIORITY_LOW
+
         def is_total_line(line: str) -> bool:
+            """Check if a line contains a total-related keyword phrase (for currency_match tagging)."""
             return bool(re.search(
                 r"\b(?:grand total|total amount|invoice total|net payable|amount payable|net amount|amount due|balance due|total payable|bill total|amount paid)\b",
                 line,
                 re.IGNORECASE,
             ))
 
+        def is_bare_total_keyword(line: str) -> bool:
+            """Check if a line is a standalone TOTAL keyword (not any sub-total variant).
+
+            Matches bare 'TOTAL', 'TOTAL:', etc. Uses _has_sub_prefix logic
+            to reject all sub-total forms regardless of spacing/punctuation.
+            """
+            m = re.search(r"(?<!\w)total(?:\s*:)?\s*$", line.strip(), re.IGNORECASE)
+            if not m:
+                return False
+            return not _has_sub_prefix(line.strip(), m.start())
+
+        def is_currency_only_line(line: str) -> bool:
+            """Check if a line is ONLY a currency symbol/prefix with no number."""
+            return bool(re.match(
+                r"^(?:₹|Rs\.?|INR|\$)\s*:?\s*$",
+                line.strip(),
+                re.IGNORECASE,
+            ))
+
+        def extract_number_from_line(line: str) -> float | None:
+            """Try to extract a plain number from a line (no keyword required)."""
+            num_match = re.match(r"^\s*([\d,]+(?:\.\d{1,2})?)\s*$", line.strip())
+            if num_match:
+                return parse_amount(num_match.group(1))
+            return None
+
+        def lookahead_for_amount(lines_list: list[str], start_idx: int, max_ahead: int = 3) -> float | None:
+            """Scan forward up to max_ahead lines for the FIRST valid number.
+
+            Skips currency-only lines. Includes ‰ (garbled ₹) since this is
+            only called from a confirmed total-line context.
+            """
+            for offset in range(1, max_ahead + 1):
+                ahead_idx = start_idx + offset
+                if ahead_idx >= len(lines_list):
+                    break
+                ahead_line = lines_list[ahead_idx]
+
+                # Skip currency-only lines (e.g. "Rs." alone) and keep looking
+                if is_currency_only_line(ahead_line):
+                    continue
+
+                # Check for currency-prefixed number (including ‰, \x89, %, * as garbled ₹ in total context)
+                currency_num = re.search(
+                    r"(?:₹|‰|\x89|%|\*|Rs\.?|INR|\$)\s*([\d,]+(?:\.\d{1,2})?)",
+                    ahead_line,
+                    re.IGNORECASE,
+                )
+                if currency_num:
+                    return parse_amount(currency_num.group(1))
+
+                # Check for plain number on this line
+                plain_num = extract_number_from_line(ahead_line)
+                if plain_num is not None:
+                    return plain_num
+
+                # If this line has text but no number, stop looking
+                break
+            return None
+
         text_lower = text.lower()
         lines = [line.strip() for line in text.split("\n") if line.strip()]
 
+        # Collect prioritised total matches: (priority, line_index, amount)
+        prioritised_totals: list[tuple[int, int, float]] = []
         amount_candidates = []
-        for line in lines:
+
+        for i, line in enumerate(lines):
+            # --- SINGLE-LINE TOTAL MATCH ---
+            # Matches multi-word phrases AND bare TOTAL with a number on the same line.
+            # Includes ‰, \x89, %, * (garbled ₹) ONLY in this total-context character class.
             total_match = re.search(
-                r"(?:grand\s*total|net\s*total|total\s*amount|amount\s*paid|total\s*payable|net\s*payable|amount\s*due|balance\s*due|invoice\s*total|bill\s*total)[:\s]*[₹Rs\.:\s]*([\d,]+(?:\.\d{1,2})?)",
+                r"(?:"
+                r"grand\s*total|net\s*total|total\s*amount|amount\s*paid|"
+                r"total\s*payable|net\s*payable|amount\s*due|balance\s*due|"
+                r"invoice\s*total|bill\s*total|"
+                r"(?<!\w)total"
+                r")[:\s]*[₹‰\x89%\*Rs\.:\s]*([\d,]+(?:\.\d{1,2})?)",
                 line,
                 re.IGNORECASE,
             )
             if total_match:
-                amount = parse_amount(total_match.group(1))
-                if amount is not None:
-                    extracted["amount"] = amount
-                    amount_candidates.append((line, amount, True))
+                priority = _classify_total_match(line, total_match)
+                if priority is not None:
+                    amount = parse_amount(total_match.group(1))
+                    if amount is not None:
+                        prioritised_totals.append((priority, i, amount))
             else:
+                # --- Multi-line total scanning ---
+                if is_bare_total_keyword(line) or is_total_line(line):
+                    has_number_on_line = re.search(r"\d[\d,]*(?:\.\d{1,2})?", line)
+                    if not has_number_on_line:
+                        lookahead_amount = lookahead_for_amount(lines, i)
+                        if lookahead_amount is not None:
+                            # Determine priority from the keyword line itself
+                            line_lower = line.lower()
+                            if "grand" in line_lower:
+                                prio = PRIORITY_HIGH
+                            elif any(kw in line_lower for kw in (
+                                "net total", "total amount", "amount paid",
+                                "total payable", "net payable", "amount due",
+                                "balance due", "invoice total", "bill total",
+                            )):
+                                prio = PRIORITY_MED
+                            else:
+                                prio = PRIORITY_LOW
+                            prioritised_totals.append((prio, i, lookahead_amount))
+
+                # --- EXISTING CURRENCY MATCH (general context) ---
                 currency_match = re.search(
                     r"(?:₹|Rs\.?|INR|\$)\s*([\d,]+(?:\.\d{1,2})?)",
                     line,
@@ -781,7 +994,13 @@ class ExpenseService:
                         {"label": label, "amount": item_amount, "source_line": line}
                     )
 
-        if extracted["amount"] is None and amount_candidates:
+        # --- SELECT BEST TOTAL ---
+        # Pick highest priority; within same priority, last occurrence (later in document)
+        if prioritised_totals:
+            prioritised_totals.sort(key=lambda t: (t[0], t[1]))  # sort by priority ASC, then line ASC
+            best = prioritised_totals[-1]  # highest priority, last line index
+            extracted["amount"] = best[2]
+        elif amount_candidates:
             extracted["amount"] = max(a for _, a, _ in amount_candidates)
 
         if extracted["amount"] is None:

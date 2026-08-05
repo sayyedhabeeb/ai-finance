@@ -5,7 +5,7 @@ import json
 import logging
 import time
 from abc import ABC, abstractmethod
-from datetime import UTC, datetime, timedelta
+from datetime import timezone, datetime, timedelta
 from typing import Any
 from urllib import error, parse, request
 
@@ -336,7 +336,7 @@ class PolygonProvider(MarketDataProvider):
     @staticmethod
     def _timestamp_ms_to_iso(value: Any) -> str:
         try:
-            return datetime.fromtimestamp(float(value) / 1000.0, tz=UTC).isoformat()
+            return datetime.fromtimestamp(float(value) / 1000.0, tz=timezone.utc).isoformat()
         except (TypeError, ValueError, OSError):
             return ""
 
@@ -372,7 +372,7 @@ def get_market_data_provider(*, redis_client: Any | None = None) -> MarketDataPr
 
 def period_to_date_range(period: str) -> tuple[str, str]:
     """Convert common period strings into Polygon date range strings."""
-    now = datetime.now(UTC).date()
+    now = datetime.now(timezone.utc).date()
     period = (period or "1y").lower()
     amount = 1
     unit = period[-1:]

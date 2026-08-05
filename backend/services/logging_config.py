@@ -7,7 +7,7 @@ Phases 11-13: Add structured logging for all critical operations.
 import json
 import logging
 import sys
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +19,7 @@ class JsonLogFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
-            "timestamp": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             "level": record.levelname.lower(),
             "logger": record.name,
             "message": record.getMessage(),
@@ -104,7 +104,7 @@ class LogContext:
         self.start_time = None
 
     def __enter__(self):
-        self.start_time = datetime.now(UTC)
+        self.start_time = datetime.now(timezone.utc)
         self.logger.info(
             "operation.start",
             operation=self.name,
@@ -113,7 +113,7 @@ class LogContext:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        duration_ms = (datetime.now(UTC) - self.start_time).total_seconds() * 1000
+        duration_ms = (datetime.now(timezone.utc) - self.start_time).total_seconds() * 1000
 
         if exc_type:
             self.logger.error(

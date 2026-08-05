@@ -15,7 +15,7 @@ doesn't match.
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -216,7 +216,7 @@ _QUERY_STORE_TTL_SECONDS = 3600
 async def _store_query(request: Request, query_id: str, payload: dict[str, Any]) -> None:
     entry = {
         "status": "processing",
-        "created_at": datetime.now(UTC).isoformat(),
+        "created_at": datetime.now(timezone.utc).isoformat(),
         **payload,
     }
     redis_client = getattr(request.app.state, "redis", None)
@@ -238,7 +238,7 @@ async def _complete_query(request, query_id: str, result: dict[str, Any]) -> Non
             return
         entry = _json.loads(raw)
         entry["status"] = result.get("status", "completed")
-        entry["completed_at"] = datetime.now(UTC).isoformat()
+        entry["completed_at"] = datetime.now(timezone.utc).isoformat()
         entry.update(result)
         await redis_client.setex(f"query_status:{query_id}", _QUERY_STORE_TTL_SECONDS, _json.dumps(entry))
     else:
@@ -246,7 +246,7 @@ async def _complete_query(request, query_id: str, result: dict[str, Any]) -> Non
         if entry is None:
             return
         entry["status"] = result.get("status", "completed")
-        entry["completed_at"] = datetime.now(UTC).isoformat()
+        entry["completed_at"] = datetime.now(timezone.utc).isoformat()
         entry.update(result)
 
 

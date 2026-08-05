@@ -13,7 +13,7 @@ import shutil
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -69,7 +69,7 @@ class RetrainDecision:
     performance_drop_pct: float = 0.0
     days_since_retrain: float = 0.0
     num_predictions: int = 0
-    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
 @dataclass
@@ -264,7 +264,7 @@ class RetrainingPipeline:
         last_retrained = meta.get("last_retrained")
         if last_retrained:
             last_dt = datetime.fromisoformat(last_retrained)
-            days_since = (datetime.now(UTC) - last_dt).total_seconds() / 86400
+            days_since = (datetime.now(timezone.utc) - last_dt).total_seconds() / 86400
             if days_since > RETRAINING_TRIGGERS["days_since_last_retrain"]:
                 reasons.append(
                     f"days since retrain: {days_since:.0f} > {RETRAINING_TRIGGERS['days_since_last_retrain']}"
@@ -326,7 +326,7 @@ class RetrainingPipeline:
             model_name=model_name,
             status=RetrainStatus.RUNNING,
             champion_version=meta["champion_version"],
-            started_at=datetime.now(UTC).isoformat(),
+            started_at=datetime.now(timezone.utc).isoformat(),
         )
 
         # Create artifact directory for this run
@@ -386,7 +386,7 @@ class RetrainingPipeline:
 
             result.training_time_s = time.time() - start
             result.status = RetrainStatus.COMPLETED
-            result.completed_at = datetime.now(UTC).isoformat()
+            result.completed_at = datetime.now(timezone.utc).isoformat()
 
             logger.info(
                 "Retraining completed for %s: version=%s, time=%.1fs",
@@ -396,7 +396,7 @@ class RetrainingPipeline:
         except Exception as exc:
             result.status = RetrainStatus.FAILED
             result.error = str(exc)
-            result.completed_at = datetime.now(UTC).isoformat()
+            result.completed_at = datetime.now(timezone.utc).isoformat()
             result.training_time_s = time.time() - start
             logger.exception("Retraining failed for %s", model_name)
 
@@ -493,7 +493,7 @@ class RetrainingPipeline:
         meta["champion_version"] = result.challenger_version
         meta["champion_path"] = result.artifact_path
         meta["champion_metrics"] = result.training_metrics
-        meta["last_retrained"] = datetime.now(UTC).isoformat()
+        meta["last_retrained"] = datetime.now(timezone.utc).isoformat()
         meta["total_retrains"] = meta.get("total_retrains", 0) + 1
         meta["predictions_since_retrain"] = 0
 
@@ -544,9 +544,9 @@ class RetrainingPipeline:
             "challenger_version": challenger_result.challenger_version,
             "champion_version": meta["champion_version"],
             "traffic_pct": traffic,
-            "started_at": datetime.now(UTC).isoformat(),
+            "started_at": datetime.now(timezone.utc).isoformat(),
             "ends_at": (
-                datetime.now(UTC)
+                datetime.now(timezone.utc)
                 .replace(hour=0, minute=0, second=0, microsecond=0)
                 .isoformat()
             ),
@@ -583,7 +583,7 @@ class RetrainingPipeline:
         config = meta.get("ab_test_config", {})
 
         meta["ab_test_active"] = False
-        meta["ab_test_ended"] = datetime.now(UTC).isoformat()
+        meta["ab_test_ended"] = datetime.now(timezone.utc).isoformat()
         self._save_metadata()
 
         result = {
@@ -591,7 +591,7 @@ class RetrainingPipeline:
             "challenger_version": config.get("challenger_version"),
             "champion_version": config.get("champion_version"),
             "promoted": promote_challenger,
-            "ended_at": datetime.now(UTC).isoformat(),
+            "ended_at": datetime.now(timezone.utc).isoformat(),
         }
 
         logger.info("A/B test ended for %s: promote=%s", model_name, promote_challenger)
@@ -732,7 +732,7 @@ class RetrainingPipeline:
             json.dump({
                 "model_name": model_name,
                 "metrics": metrics,
-                "timestamp": datetime.now(UTC).isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
             }, f, indent=2)
         return metrics
 

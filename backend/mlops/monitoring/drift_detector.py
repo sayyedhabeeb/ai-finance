@@ -10,7 +10,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from enum import Enum
 from typing import Any
 
@@ -74,7 +74,7 @@ class DriftResult:
     p_value: float | None = None
     severity: DriftSeverity = DriftSeverity.NONE
     threshold_used: float = 0.0
-    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     details: dict[str, Any] = field(default_factory=dict)
 
 
@@ -82,7 +82,7 @@ class DriftResult:
 class DriftReport:
     """Aggregate drift report across all features."""
     model_name: str
-    checked_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    checked_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     overall_severity: DriftSeverity = DriftSeverity.NONE
     feature_results: list[DriftResult] = field(default_factory=list)
     alerts: list[str] = field(default_factory=list)

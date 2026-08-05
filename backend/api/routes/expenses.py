@@ -76,32 +76,73 @@ async def add_expense(
     _verify_ownership(current_user, expense.user_id)
     return {"id": await service.add_expense(expense)}
 
-@router.patch("/{expense_id}", summary="Update expense status")
-async def update_expense_status(
+@router.patch("/{expense_id}", summary="Update expense details")
+async def update_expense(
     expense_id: str,
     payload: dict[str, Any] = Body(...),
     current_user: dict[str, Any] = Depends(get_current_user),
     service: ExpenseService = Depends(_get_expense_service),
 ):
-    # Reject forbidden field updates
-    forbidden = {"merchant", "amount", "user_id"} & set(payload.keys())
+    allowed_fields = {"merchant", "amount", "category", "status"}
+    forbidden = set(payload.keys()) - allowed_fields
     if forbidden:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Field(s) {list(forbidden)} cannot be updated via this endpoint.",
+            detail=f"Field(s) {sorted(list(forbidden))} cannot be updated via this endpoint.",
         )
 
-    new_status = payload.get("status")
-    allowed_statuses = {"pending", "paid", "overdue"}
-    if not new_status or new_status.lower() not in allowed_statuses:
+    updates: dict[str, Any] = {}
+
+    if "merchant" in payload:
+        merchant = payload["merchant"]
+        if not isinstance(merchant, str) or not merchant.strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Merchant name cannot be empty.",
+            )
+        updates["merchant"] = merchant.strip()
+
+    if "amount" in payload:
+        amount = payload["amount"]
+        try:
+            val = float(amount)
+            if val <= 0:
+                raise ValueError
+            updates["amount"] = val
+        except (ValueError, TypeError):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Amount must be a positive number.",
+            )
+
+    if "category" in payload:
+        category = payload["category"]
+        if not isinstance(category, str) or not category.strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Category cannot be empty.",
+            )
+        updates["category"] = category.strip()
+
+    if "status" in payload:
+        new_status = payload["status"]
+        allowed_statuses = {"pending", "paid", "overdue"}
+        if not isinstance(new_status, str) or new_status.lower() not in allowed_statuses:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Invalid status '{new_status}'. Allowed values: {sorted(allowed_statuses)}",
+            )
+        updates["status"] = new_status.lower()
+
+    if not updates:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Invalid status '{new_status}'. Allowed values: {sorted(allowed_statuses)}",
+            detail="No valid fields provided to update.",
         )
 
     try:
-        res = await service.update_expense_status(
-            current_user["user_id"], expense_id, new_status.lower()
+        res = await service.update_expense(
+            current_user["user_id"], expense_id, updates
         )
         return {"success": True, **res}
     except KeyError:

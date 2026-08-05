@@ -19,6 +19,7 @@ import {
   ExternalLink,
   Trash2,
   Check,
+  Pencil,
 } from "lucide-react";
 import { apiClient, getCurrentUserId } from "@/lib/api";
 import type { Expense } from "@/lib/types";
@@ -39,6 +40,9 @@ type UploadedBill = {
   file_size_bytes?: number;
   upload_timestamp?: string;
   ocr_status?: string;
+  /** "upload" = came through the OCR upload flow (always paid).
+   *  "manual" = added by the user manually (can be pending/paid/overdue). */
+  source?: "upload" | "manual";
   extracted_data?: {
     merchant?: string;
     amount?: number | string;
@@ -151,23 +155,105 @@ function BillDetailModal({
   bill,
   onClose,
   onUpdateStatus,
+  onUpdateExpense,
   onDelete,
   isUpdatingStatus,
+  isUpdatingExpense,
   isDeleting,
 }: {
   bill: UploadedBill;
   onClose: () => void;
   onUpdateStatus: (id: string, newStatus: string) => void;
+  onUpdateExpense: (id: string, payload: Record<string, any>) => void;
   onDelete: (id: string) => void;
   isUpdatingStatus: boolean;
+  isUpdatingExpense: boolean;
   isDeleting: boolean;
 }) {
   const extracted = bill.extracted_data || {};
   const currentStatus = (extracted.status || bill.ocr_status || "pending").toLowerCase();
   const expenseId = extracted.expense_id || bill.file_id;
+
+  const [isEditing, setIsEditing] = React.useState(false);
+  const [editMerchant, setEditMerchant] = React.useState("");
+  const [editAmount, setEditAmount] = React.useState("");
+  const [editCategory, setEditCategory] = React.useState("");
+  const [editError, setEditError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setEditMerchant(extracted.merchant || bill.filename || "");
+    setEditAmount(extracted.amount !== undefined && extracted.amount !== null ? String(extracted.amount) : "0");
+    setEditCategory(extracted.category || "Other");
+    setEditError(null);
+  }, [bill]);
   const metaEntries = Object.entries(extracted).filter(
-    ([key]) => !["expense_id", "items", "status"].includes(key) && typeof extracted[key] !== "object"
+    ([key]) =>
+      ![
+        "expense_id",
+        "items",
+        "line_items",
+        "status",
+        "ocr_text",
+        "raw_ocr_text",
+        "amount_details",
+        "merchant",
+        "amount",
+        "category",
+        "due_date",
+        "frequency",
+        "recurring_flag",
+      ].includes(key) && typeof extracted[key] !== "object"
   );
+
+  const rawOcrText =
+    extracted.ocr_text ||
+    extracted.raw_ocr_text ||
+    extracted.raw_text ||
+    (extracted.raw_data && extracted.raw_data.ocr_text);
+
+  const lineItems =
+    extracted.line_items && Array.isArray(extracted.line_items) && extracted.line_items.length > 0
+      ? extracted.line_items
+      : extracted.items && Array.isArray(extracted.items) && extracted.items.length > 0
+      ? extracted.items
+      : [];
+
+  const fileFormat = (bill.file_format || bill.filename?.split(".").pop() || "").toLowerCase();
+  const isImage = ["png", "jpg", "jpeg", "webp"].includes(fileFormat);
+
+  const [previewUrl, setPreviewUrl] = React.useState<string | null>(null);
+  const [isLoadingPreview, setIsLoadingPreview] = React.useState<boolean>(false);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    let objectUrl: string | null = null;
+
+    if (isImage && (bill.file_id || expenseId)) {
+      setIsLoadingPreview(true);
+      apiClient
+        .fetchDocumentFileBlob(bill.file_id || expenseId)
+        .then(({ blob }) => {
+          if (isMounted) {
+            objectUrl = URL.createObjectURL(blob);
+            setPreviewUrl(objectUrl);
+            setIsLoadingPreview(false);
+          }
+        })
+        .catch(() => {
+          if (isMounted) {
+            setIsLoadingPreview(false);
+            setPreviewUrl(null);
+          }
+        });
+    }
+
+    return () => {
+      isMounted = false;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [bill.file_id, expenseId, isImage]);
 
   const handleOpenOriginalFile = async () => {
     // Synchronously open tab on user click event to prevent popup blocker blocking
@@ -205,6 +291,23 @@ function BillDetailModal({
           </div>
           <div className="flex items-center gap-2">
             <button
+              onClick={() => {
+                if (!isEditing) {
+                  setEditMerchant(extracted.merchant || bill.filename || "");
+                  setEditAmount(extracted.amount !== undefined && extracted.amount !== null ? String(extracted.amount) : "0");
+                  setEditCategory(extracted.category || "Other");
+                  setEditError(null);
+                }
+                setIsEditing(!isEditing);
+              }}
+              className={`rounded-lg p-2 transition-colors ${
+                isEditing ? "bg-accent-blue text-white" : "text-gray-400 hover:bg-surface-100 hover:text-white"
+              }`}
+              title={isEditing ? "Cancel editing" : "Edit bill details"}
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
               onClick={() => onDelete(expenseId)}
               disabled={isDeleting}
               className="rounded-lg p-2 text-gray-400 hover:bg-red-500/10 hover:text-red-400 transition-colors disabled:opacity-50"
@@ -222,68 +325,193 @@ function BillDetailModal({
           </div>
         </div>
 
-        {/* Amount Hero & Status Action Bar */}
+        {editError && (
+          <div className="bg-red-500/10 border-b border-red-500/20 px-6 py-2.5 text-xs text-red-300 flex items-center justify-between">
+            <span>{editError}</span>
+            <button onClick={() => setEditError(null)} className="hover:opacity-70">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Amount Hero & Status Bar */}
         <div className="px-6 py-5 border-b border-surface-50 bg-gradient-to-r from-accent-blue/5 to-accent-purple/5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-gray-500 mb-1">Total Amount</p>
-            <p className="text-3xl font-bold text-white flex items-center gap-1">
-              <IndianRupee className="h-6 w-6 text-accent-blue" />
-              {extracted.amount
-                ? Number(extracted.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })
-                : "0.00"}
-            </p>
-          </div>
-          {/* Status Actions */}
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-gray-400 font-medium">Status:</label>
-            <select
-              value={currentStatus}
-              onChange={(e) => onUpdateStatus(expenseId, e.target.value)}
-              disabled={isUpdatingStatus}
-              className="rounded-lg border border-surface-50 bg-surface-100 px-3 py-1.5 text-xs font-semibold text-white outline-none focus:border-accent-blue cursor-pointer"
-            >
-              <option value="pending">Pending</option>
-              <option value="paid">Paid</option>
-              <option value="overdue">Overdue</option>
-            </select>
-            {currentStatus !== "paid" && (
-              <button
-                onClick={() => onUpdateStatus(expenseId, "paid")}
-                disabled={isUpdatingStatus}
-                className="flex items-center gap-1 rounded-lg bg-accent-green/20 border border-accent-green/30 px-3 py-1.5 text-xs font-semibold text-accent-green hover:bg-accent-green/30 transition-all disabled:opacity-50"
-              >
-                <Check className="h-3.5 w-3.5" />
-                Mark Paid
-              </button>
+            {isEditing ? (
+              <div className="flex items-center gap-1 mt-1">
+                <span className="text-2xl font-bold text-accent-blue">₹</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editAmount}
+                  onChange={(e) => setEditAmount(e.target.value)}
+                  className="w-44 rounded-lg border border-surface-50 bg-surface-100 px-3 py-1 text-xl font-bold text-white outline-none focus:border-accent-blue"
+                  placeholder="0.00"
+                />
+              </div>
+            ) : (
+              <p className="text-3xl font-bold text-white flex items-center gap-1">
+                <IndianRupee className="h-6 w-6 text-accent-blue" />
+                {extracted.amount
+                  ? Number(extracted.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })
+                  : "0.00"}
+              </p>
             )}
           </div>
+          {bill.source === "upload" ? (
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-accent-green/10 border border-accent-green/30 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-accent-green">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Paid
+            </span>
+          ) : (
+            <div className="flex items-center gap-2">
+              {currentStatus === "paid" ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-accent-green/10 border border-accent-green/30 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-accent-green">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Paid
+                </span>
+              ) : currentStatus === "overdue" ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/10 border border-red-500/30 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-red-400">
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  Overdue
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-accent-yellow/10 border border-accent-yellow/30 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-accent-yellow">
+                  <Clock className="h-3.5 w-3.5" />
+                  Pending
+                </span>
+              )}
+              {currentStatus !== "paid" && (
+                <button
+                  onClick={() => onUpdateStatus(expenseId, "paid")}
+                  disabled={isUpdatingStatus}
+                  className="flex items-center gap-1 rounded-lg bg-accent-green/20 border border-accent-green/30 px-3 py-1.5 text-xs font-semibold text-accent-green hover:bg-accent-green/30 transition-all disabled:opacity-50"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Mark Paid
+                </button>
+              )}
+            </div>
+          )}
         </div>
+
+        {/* Inline Image Preview (for PNG/JPG/JPEG) */}
+        {isImage && (
+          <div className="px-6 py-5 border-b border-surface-50 bg-surface-100/50">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3 flex items-center gap-2">
+              <Eye className="h-3.5 w-3.5 text-accent-blue" />
+              Document Preview
+            </h3>
+            {isLoadingPreview ? (
+              <div className="flex flex-col items-center justify-center h-48 rounded-xl border border-surface-50 bg-surface-100 p-4">
+                <div className="h-6 w-6 animate-spin rounded-full border-2 border-accent-blue border-t-transparent mb-2" />
+                <span className="text-xs text-gray-400">Loading document preview...</span>
+              </div>
+            ) : previewUrl ? (
+              <div className="relative overflow-hidden rounded-xl border border-surface-50 bg-surface-100 flex items-center justify-center p-2 max-h-80">
+                <img
+                  src={previewUrl}
+                  alt={bill.filename || "Bill Document"}
+                  className="max-h-72 w-auto object-contain rounded-lg shadow-md"
+                />
+              </div>
+            ) : (
+              <p className="text-xs text-gray-500 italic">Preview unavailable. Use "View Original File" to open.</p>
+            )}
+          </div>
+        )}
 
         {/* Extracted Data Grid */}
         <div className="px-6 py-5 border-b border-surface-50">
-          <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-4 flex items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-accent-blue" />
-            Extracted Information
-          </h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 flex items-center gap-2">
+              <Sparkles className="h-3.5 w-3.5 text-accent-blue" />
+              Extracted Information
+            </h3>
+            {isEditing && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(false)}
+                  disabled={isUpdatingExpense}
+                  className="rounded-lg border border-surface-50 px-3 py-1 text-xs font-semibold text-gray-300 hover:bg-surface-100 transition-all"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const parsedAmount = Number(editAmount);
+                    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+                      setEditError("Amount must be a positive number.");
+                      return;
+                    }
+                    if (!editMerchant.trim()) {
+                      setEditError("Merchant name cannot be empty.");
+                      return;
+                    }
+                    if (!editCategory.trim()) {
+                      setEditError("Category cannot be empty.");
+                      return;
+                    }
+                    setEditError(null);
+                    onUpdateExpense(expenseId, {
+                      merchant: editMerchant.trim(),
+                      amount: parsedAmount,
+                      category: editCategory.trim(),
+                    });
+                    setIsEditing(false);
+                  }}
+                  disabled={isUpdatingExpense}
+                  className="flex items-center gap-1 rounded-lg bg-accent-blue px-3 py-1 text-xs font-semibold text-white hover:bg-blue-600 transition-all disabled:opacity-50"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  {isUpdatingExpense ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-4">
-            {extracted.merchant && (
-              <div className="rounded-xl bg-surface-100 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Merchant</p>
-                <p className="text-sm font-medium text-white">{extracted.merchant}</p>
-              </div>
-            )}
-            {extracted.category && (
-              <div className="rounded-xl bg-surface-100 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Category</p>
-                <p className="text-sm font-medium text-white capitalize">{extracted.category}</p>
-              </div>
-            )}
-            {extracted.due_date && (
-              <div className="rounded-xl bg-surface-100 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Due Date</p>
-                <p className="text-sm font-medium text-white">{formatDate(String(extracted.due_date))}</p>
-              </div>
-            )}
+            <div className="rounded-xl bg-surface-100 p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Merchant</p>
+              {isEditing ? (
+                <input
+                  type="text"
+                  value={editMerchant}
+                  onChange={(e) => setEditMerchant(e.target.value)}
+                  className="w-full rounded-lg border border-surface-50 bg-surface-200 px-2.5 py-1 text-sm text-white outline-none focus:border-accent-blue"
+                  placeholder="Merchant name"
+                />
+              ) : (
+                <p className="text-sm font-medium text-white">{extracted.merchant || "Unknown Merchant"}</p>
+              )}
+            </div>
+            <div className="rounded-xl bg-surface-100 p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Category</p>
+              {isEditing ? (
+                <input
+                  type="text"
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className="w-full rounded-lg border border-surface-50 bg-surface-200 px-2.5 py-1 text-sm text-white outline-none focus:border-accent-blue"
+                  placeholder="Category"
+                />
+              ) : (
+                <p className="text-sm font-medium text-white capitalize">{extracted.category || "Uncategorized"}</p>
+              )}
+            </div>
+            <div className="rounded-xl bg-surface-100 p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Due Date</p>
+              <p className="text-sm font-medium text-white">
+                {extracted.due_date
+                  ? formatDate(String(extracted.due_date))
+                  : bill.source === "upload"
+                  ? "Not detected"
+                  : "Not set"}
+              </p>
+            </div>
             {extracted.frequency && (
               <div className="rounded-xl bg-surface-100 p-3">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Frequency</p>
@@ -297,20 +525,18 @@ function BillDetailModal({
               </div>
             )}
             {/* Additional extracted fields */}
-            {metaEntries
-              .filter(([key]) => !["merchant", "amount", "category", "due_date", "frequency", "recurring_flag"].includes(key))
-              .map(([key, value]) => (
-                <div key={key} className="rounded-xl bg-surface-100 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                    {key.replace(/_/g, " ")}
-                  </p>
-                  <p className="text-sm font-medium text-white truncate">{String(value)}</p>
-                </div>
-              ))}
+            {metaEntries.map(([key, value]) => (
+              <div key={key} className="rounded-xl bg-surface-100 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                  {key.replace(/_/g, " ")}
+                </p>
+                <p className="text-sm font-medium text-white truncate">{String(value)}</p>
+              </div>
+            ))}
           </div>
 
-          {/* Items list if present */}
-          {extracted.items && Array.isArray(extracted.items) && extracted.items.length > 0 && (
+          {/* Line Items list if present */}
+          {lineItems.length > 0 && (
             <div className="mt-5">
               <h4 className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-3">Line Items</h4>
               <div className="rounded-xl border border-surface-50 overflow-hidden">
@@ -323,9 +549,11 @@ function BillDetailModal({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-50">
-                    {extracted.items.map((item: any, idx: number) => (
+                    {lineItems.map((item: any, idx: number) => (
                       <tr key={idx} className="text-gray-300">
-                        <td className="px-3 py-2">{item.name || item.description || `Item ${idx + 1}`}</td>
+                        <td className="px-3 py-2">
+                          {item.label || item.name || item.description || `Item ${idx + 1}`}
+                        </td>
                         <td className="px-3 py-2 text-right">{item.quantity || item.qty || "—"}</td>
                         <td className="px-3 py-2 text-right font-medium text-white">
                           {item.amount || item.price ? formatCurrency(item.amount || item.price) : "—"}
@@ -334,6 +562,16 @@ function BillDetailModal({
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+
+          {/* Raw OCR Text snippet if available */}
+          {rawOcrText && (
+            <div className="mt-5">
+              <h4 className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-2">Raw OCR Text Snippet</h4>
+              <div className="rounded-xl border border-surface-50 bg-surface-100 p-3 max-h-36 overflow-y-auto">
+                <p className="text-xs font-mono text-gray-400 whitespace-pre-wrap leading-relaxed">{String(rawOcrText)}</p>
               </div>
             </div>
           )}
@@ -438,21 +676,25 @@ export default function ExpensesPage() {
     }
   });
 
-  const updateStatusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      apiClient.updateExpenseStatus(id, status),
-    onSuccess: (res) => {
+  const updateExpenseMutation = useMutation({
+    mutationFn: ({ id, ...payload }: { id: string; [key: string]: any }) =>
+      apiClient.updateExpense(id, payload),
+    onSuccess: (res, variables) => {
       invalidateAllExpenseQueries();
-      setNotice({ tone: "success", message: `Status updated to ${res.status || "new status"}.` });
+      setNotice({ tone: "success", message: "Expense updated successfully." });
       if (selectedBill) {
         setSelectedBill((prev) => {
           if (!prev) return null;
           return {
             ...prev,
-            ocr_status: res.status,
+            filename: variables.merchant ? `${variables.merchant} Expense` : prev.filename,
+            ocr_status: variables.status || prev.ocr_status,
             extracted_data: {
               ...(prev.extracted_data || {}),
-              status: res.status,
+              ...(variables.merchant !== undefined ? { merchant: variables.merchant } : {}),
+              ...(variables.amount !== undefined ? { amount: variables.amount } : {}),
+              ...(variables.category !== undefined ? { category: variables.category } : {}),
+              ...(variables.status !== undefined ? { status: variables.status } : {}),
             },
           };
         });
@@ -461,7 +703,7 @@ export default function ExpensesPage() {
     onError: (err: any) => {
       setNotice({
         tone: "error",
-        message: getExpenseErrorMessage(err, "Failed to update status."),
+        message: getExpenseErrorMessage(err, "Failed to update expense."),
       });
     },
   });
@@ -784,9 +1026,9 @@ export default function ExpensesPage() {
           <p className="text-xs text-gray-500 mt-1">Expected total for this month</p>
         </div>
         <div className="rounded-xl border border-surface-50 bg-surface-100 p-5 shadow-lg shadow-black/20">
-          <p className="text-sm text-gray-400 font-medium">Pending Actions</p>
-          <p className="mt-1 text-2xl font-bold text-accent-yellow">{pendingCount}</p>
-          <p className="text-xs text-gray-500 mt-1">Bills needing verification</p>
+          <p className="text-sm text-gray-400 font-medium">Uploaded Bills</p>
+          <p className="mt-1 text-2xl font-bold text-accent-green">{billCount}</p>
+          <p className="text-xs text-gray-500 mt-1">Bills uploaded and processed</p>
         </div>
         <div className="rounded-xl border border-surface-50 bg-surface-100 p-5 shadow-lg shadow-black/20">
           <p className="text-sm text-gray-400 font-medium">Upcoming Count</p>
@@ -825,10 +1067,18 @@ export default function ExpensesPage() {
               {expenses.map((expense) => (
                 <div
                   key={expense.id}
-                  onClick={() =>
+                  onClick={() => {
+                    const realFileId = expense.raw_data?.file_id;
+                    const isUploaded = Boolean(realFileId || expense.raw_data?.file_format);
                     setSelectedBill({
-                      file_id: expense.id,
-                      filename: `${expense.merchant} Expense`,
+                      file_id: realFileId || expense.id,
+                      filename: expense.raw_data?.filename || `${expense.merchant} Expense`,
+                      source: isUploaded ? "upload" : "manual",
+                      file_format: expense.raw_data?.file_format,
+                      file_size_bytes: expense.raw_data?.file_size_bytes
+                        ? Number(expense.raw_data.file_size_bytes)
+                        : undefined,
+                      upload_timestamp: expense.created_at,
                       extracted_data: {
                         merchant: expense.merchant,
                         amount: expense.amount,
@@ -837,10 +1087,11 @@ export default function ExpensesPage() {
                         frequency: expense.frequency,
                         status: expense.status,
                         expense_id: expense.id,
+                        ocr_text: expense.raw_data?.ocr_text,
                       },
                       ocr_status: "completed",
-                    })
-                  }
+                    });
+                  }}
                   className="group flex items-center justify-between rounded-xl border border-surface-50 bg-surface-100 p-4 hover:border-surface-200 hover:bg-surface-50 transition-all cursor-pointer"
                 >
                   <div className="flex items-center gap-4">
@@ -879,9 +1130,9 @@ export default function ExpensesPage() {
                       onClick={(e) => {
                         e.stopPropagation();
                         const newStatus = expense.status === "paid" ? "pending" : "paid";
-                        updateStatusMutation.mutate({ id: expense.id, status: newStatus });
+                        updateExpenseMutation.mutate({ id: expense.id, status: newStatus });
                       }}
-                      disabled={updateStatusMutation.isPending}
+                      disabled={updateExpenseMutation.isPending}
                       className="rounded-lg border border-surface-50 p-2 text-xs text-gray-400 hover:border-accent-green hover:text-accent-green transition-colors"
                       title={expense.status === "paid" ? "Mark as Pending" : "Mark as Paid"}
                     >
@@ -952,7 +1203,7 @@ export default function ExpensesPage() {
                   return (
                     <div
                       key={bill.file_id}
-                      onClick={() => setSelectedBill(bill)}
+                      onClick={() => setSelectedBill({ ...bill, source: "upload" })}
                       className="rounded-lg border border-surface-50 bg-surface-200 p-3 hover:border-accent-blue/40 transition-all cursor-pointer group"
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -1010,9 +1261,11 @@ export default function ExpensesPage() {
         <BillDetailModal
           bill={selectedBill}
           onClose={() => setSelectedBill(null)}
-          onUpdateStatus={(id, st) => updateStatusMutation.mutate({ id, status: st })}
+          onUpdateStatus={(id, st) => updateExpenseMutation.mutate({ id, status: st })}
+          onUpdateExpense={(id, payload) => updateExpenseMutation.mutate({ id, ...payload })}
           onDelete={handleDeleteWithConfirm}
-          isUpdatingStatus={updateStatusMutation.isPending}
+          isUpdatingStatus={updateExpenseMutation.isPending}
+          isUpdatingExpense={updateExpenseMutation.isPending}
           isDeleting={deleteMutation.isPending}
         />
       )}

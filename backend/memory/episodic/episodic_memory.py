@@ -12,7 +12,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from typing import Any
 
 import asyncpg
@@ -252,7 +252,7 @@ class EpisodicMemoryStore:
         event_id = str(uuid.uuid4())
         entities = entities or {}
         context = context or {}
-        now = datetime.now(UTC)
+        now = datetime.now(timezone.utc)
 
         # Build a text representation for embedding
         embed_text = f"{event_type}: {summary}. Outcome: {outcome}"

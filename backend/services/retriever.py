@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import timezone, datetime, timedelta
 from functools import lru_cache
 from typing import Any
 
@@ -56,7 +56,7 @@ def _freshness_filters(collection: str, days: int) -> dict[str, Any] | None:
     if field is None:
         return None
 
-    cutoff = (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%d")
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
     return {field: {"$gte": cutoff}}
 
 
@@ -180,10 +180,10 @@ def _keyword_overlap(query: str, item: RetrievalResult) -> float:
 def _freshness_score(item: RetrievalResult) -> float:
     raw_date = _result_date_key(item)[:10]
     try:
-        dt = datetime.fromisoformat(raw_date).replace(tzinfo=UTC)
+        dt = datetime.fromisoformat(raw_date).replace(tzinfo=timezone.utc)
     except ValueError:
         return 0.0
-    age_days = max(0, (datetime.now(UTC) - dt).days)
+    age_days = max(0, (datetime.now(timezone.utc) - dt).days)
     return max(0.0, 1.0 - (age_days / 30.0))
 
 
@@ -443,7 +443,7 @@ def cleanup_old_documents(
         logger.warning("Cleanup skipped for unsupported collection: %s", collection)
         return 0
 
-    cutoff = (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%d")
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
     stale = 0
 
     try:
@@ -624,7 +624,7 @@ async def retrieve_financial_documents(
             chunk_text = row["chunk_text"].lower()
             keyword_score = sum(1 for term in query_terms if term in chunk_text) / max(1, len(query_terms))
             uploaded_at = row["upload_timestamp"]
-            age_days = max(0, (datetime.now(UTC) - uploaded_at).days) if uploaded_at else 365
+            age_days = max(0, (datetime.now(timezone.utc) - uploaded_at).days) if uploaded_at else 365
             recency_score = max(0.1, 1.0 - min(age_days, 365) / 365.0)
             priority = float(row["retrieval_priority"] or 1.0)
             semantic_score = semantic_by_chunk.get(str(row["id"]), 0.0)

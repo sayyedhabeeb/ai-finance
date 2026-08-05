@@ -11,7 +11,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 class DataDriftReport:
     """Result of an Evidently-based data drift analysis."""
     model_name: str
-    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     dataset_drift: bool = False
     drift_share: float = 0.0
     num_features: int = 0
@@ -53,7 +53,7 @@ class DataDriftReport:
 class PerformanceReport:
     """Result of a model performance analysis."""
     model_name: str
-    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     metrics: dict[str, float] = field(default_factory=dict)
     metric_changes: dict[str, float] = field(default_factory=dict)
     num_predictions: int = 0
@@ -356,7 +356,7 @@ class ModelMonitor:
         if model_name not in self._performance_history:
             self._performance_history[model_name] = []
         self._performance_history[model_name].append({
-            "timestamp": datetime.now(UTC).isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "metrics": metrics,
             "changes": metric_changes,
         })

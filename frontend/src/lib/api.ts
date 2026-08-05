@@ -214,11 +214,15 @@ export const apiClient = {
     });
   },
 
-  async updateExpenseStatus(expenseId: string, status: string) {
+  async updateExpense(expenseId: string, payload: Record<string, any>) {
     return request(`/api/v1/expenses/${encodeURIComponent(expenseId)}`, {
       method: "PATCH",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(payload),
     });
+  },
+
+  async updateExpenseStatus(expenseId: string, status: string) {
+    return this.updateExpense(expenseId, { status });
   },
 
   async deleteExpense(expenseId: string) {
@@ -298,7 +302,12 @@ export const apiClient = {
 
   async getRecentActivity() {
     try {
-      return await request(`/api/v1/memory/activity${qs({ limit: 10 })}`);
+      // The backend returns a SessionHistoryResponse envelope:
+      // { user_id, sessions: [...], total_count, has_more }
+      // We extract .sessions so the caller receives a plain array,
+      // matching every other list-returning endpoint in this codebase.
+      const res = await request<{ sessions?: unknown[] }>(`/api/v1/memory/activity${qs({ limit: 10 })}`);
+      return Array.isArray(res?.sessions) ? res.sessions : [];
     } catch {
       return [];
     }

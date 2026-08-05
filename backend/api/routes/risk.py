@@ -11,7 +11,7 @@ analytics just by changing the id in the URL.
 """
 
 import logging
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from typing import Any
 
 import numpy as np
@@ -200,7 +200,7 @@ def _compute_risk_metrics(returns: np.ndarray, risk_free_rate: float = 0.045) ->
 def _detect_anomalies(holdings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Detect anomalies in holdings using simple statistical rules."""
     anomalies = []
-    now = datetime.now(UTC).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
 
     for h in holdings:
         symbol = h["symbol"]
@@ -309,7 +309,7 @@ async def get_risk_metrics(
 
     return RiskMetricsResponse(
         user_id=uid,
-        computed_at=datetime.now(UTC).isoformat(),
+        computed_at=datetime.now(timezone.utc).isoformat(),
         beta=metrics.pop("beta", None),
         alpha_annual=metrics.pop("alpha_annual", None),
         information_ratio=metrics.pop("information_ratio", None),
@@ -401,7 +401,7 @@ async def stress_test(
 
     return StressTestResponse(
         user_id=uid,
-        computed_at=datetime.now(UTC).isoformat(),
+        computed_at=datetime.now(timezone.utc).isoformat(),
         results=results,
     )
 

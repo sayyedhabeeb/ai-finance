@@ -24,7 +24,7 @@ import os
 import pickle
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import timezone, datetime
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -70,7 +70,7 @@ class ModelInfo:
         self.metrics = metrics or {}
         self.params = params or {}
         self.status = status
-        self.created_at = datetime.now(UTC).isoformat()
+        self.created_at = datetime.now(timezone.utc).isoformat()
         self.updated_at = self.created_at
         self.description = description
         self.tags = tags or {}
@@ -611,7 +611,7 @@ class ModelRegistry:
                 raise KeyError(f"Model '{model_name}' version '{version}' not found.")
 
             versions[version].status = new_status
-            versions[version].updated_at = datetime.now(UTC).isoformat()
+            versions[version].updated_at = datetime.now(timezone.utc).isoformat()
             self._save_registry()
 
         # Sync with MLflow
